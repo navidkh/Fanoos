@@ -87,6 +87,16 @@ def execute(name: str, run_id: int | None = None) -> None:
         log.info("job %s %s %s", name, status, message[:200])
 
 
+def reset_interrupted() -> int:
+    """A restart kills a running job. Mark it as stopped so the app doesn't show it as running forever."""
+    with session_scope() as s:
+        runs = list(s.scalars(select(JobRun).where(JobRun.status == "running")))
+        for r in runs:
+            r.status, r.finished_at = "error", datetime.now(UTC)
+            r.message = "Stopped by an app restart. Choose Run now to start it again."
+        return len(runs)
+
+
 def poll_requests() -> None:
     """Pick up 'Run now' requests made in the app."""
     with session_scope() as s:
@@ -132,6 +142,7 @@ def main(argv: list[str]) -> None:
 
     with session_scope() as s:
         repair_failed_triage(s)
+    reset_interrupted()
     if len(argv) >= 2 and argv[0] == "run":
         if argv[1] not in JOB_NAMES:
             sys.exit(f"unknown job; choose from {', '.join(JOB_NAMES)}")

@@ -36,6 +36,10 @@ async def lifespan(_: FastAPI):
         with session_scope() as s:
             repair_failed_triage(s)
         if settings.run_worker:
+            from fanoos.jobs import reset_interrupted
+
+            reset_interrupted()
+        if settings.run_worker:
             from fanoos.jobs import start_background
 
             scheduler = start_background()
