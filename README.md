@@ -32,8 +32,9 @@ push to `main`, so CasaOS doesn't need to build anything.
    **Install app** (Chrome/Edge on Windows).
 5. In the app, go to **Status** and choose **Run now** on *Fetch news and prices*, then *Write 1-week views*.
 
-The app port is bound to `127.0.0.1` on purpose, so the CasaOS **Open** button won't work; use the tailnet
-address. Set a monthly spend limit in the Claude Console as well.
+CasaOS publishes the app on port 8088 over plain HTTP (its install form can't limit a port to
+`127.0.0.1`), so anyone on your home network can open it there. Use the HTTPS tailnet address on your devices.
+Set a monthly spend limit in the Claude Console as well.
 
 ## Run it with plain Docker Compose
 
