@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from fanoos.llm.pricing import estimate_tokens
 from fanoos.llm.schemas import TriageOut
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "triage_v1"
+PROMPT_VERSION = "triage_v2"
 ECONOMY_DAILY_CAP = 100
 
 
@@ -48,8 +48,10 @@ def run_triage(session: Session, settings: Settings, wl: Watchlist, llm: LLMClie
     if remaining == 0:
         return {"skipped": "daily cap reached", "triaged_today": done_today}
 
+    recent = datetime.now(UTC) - timedelta(days=settings.news_lookback_days + 1)
     articles = list(session.scalars(
-        select(Article).where(Article.triaged_at.is_(None)).order_by(Article.published_at.desc()).limit(remaining)
+        select(Article).where(Article.triaged_at.is_(None), Article.published_at >= recent)
+        .order_by(Article.published_at.desc()).limit(remaining)
     ))
     if not articles:
         return {"triaged": 0}
@@ -63,16 +65,20 @@ def run_triage(session: Session, settings: Settings, wl: Watchlist, llm: LLMClie
             chunk = chunk[: len(chunk) // 2]
             chunks[i] = chunk
             user = build_user_message(wl, chunk)
-        items.append((f"c{i}", user, 120 * len(chunk) + 200))
+        items.append((f"c{i}", user, 220 * len(chunk) + 400))
 
     results = llm.run(stage="triage", model=settings.model_triage, system=system, items=items, schema=TriageOut)
 
     assets = {a.symbol: a for a in session.scalars(select(Asset).where(Asset.is_benchmark.is_(False)))}
     now = datetime.now(UTC)
-    tagged = 0
+    tagged = failed = 0
     for i, chunk in enumerate(chunks):
         out = results.get(f"c{i}")
         by_id = {a.id: a for a in chunk}
+        if out is None:
+            # Unusable reply: leave these articles for the next run (they drop out after the lookback window).
+            failed += len(chunk)
+            continue
         if out:
             for item in out.items:
                 art = by_id.get(item.article_id)
@@ -86,8 +92,21 @@ def run_triage(session: Session, settings: Settings, wl: Watchlist, llm: LLMClie
                                              sentiment=item.sentiment, impact=item.impact,
                                              summary=item.summary or art.title, prompt_version=PROMPT_VERSION))
                     tagged += 1
-        # Mark as triaged even on failure, so a bad article can't cost money again and again.
         for art in chunk:
             art.triaged_at = now
     session.commit()
-    return {"triaged": sum(len(c) for c in chunks), "tags": tagged}
+    return {"triaged": sum(len(c) for c in chunks) - failed, "failed": failed, "tags": tagged}
+
+
+def repair_failed_triage(session: Session) -> int:
+    """0.1.1 marked articles as tagged even when Claude's reply was unusable. If nothing at all was ever
+    tagged, those articles were never really read: put the recent ones back in the queue."""
+    if session.scalar(select(func.count()).select_from(ArticleTag)):
+        return 0
+    rows = list(session.scalars(select(Article).where(Article.triaged_at.is_not(None))))
+    for a in rows:
+        a.triaged_at = None
+    session.commit()
+    if rows:
+        log.warning("re-queued %d articles whose tagging had failed", len(rows))
+    return len(rows)

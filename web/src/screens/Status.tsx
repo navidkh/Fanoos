@@ -104,7 +104,10 @@ export function StatusScreen() {
                   {data.by_stage.map((s) => (
                     <tr key={s.stage}>
                       <td>{STAGE_WORD[s.stage] ?? s.stage}</td>
-                      <td className="r num">{s.calls}</td>
+                      <td className="r num">
+                        {s.calls}
+                        {s.failed > 0 && <span className="warn small"> ({s.failed} unusable)</span>}
+                      </td>
                       <td className="r num">
                         {tokens(s.input_tokens)} / {tokens(s.output_tokens)}
                       </td>

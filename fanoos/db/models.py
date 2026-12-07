@@ -161,7 +161,7 @@ class LlmCall(Base):
     cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
-    status: Mapped[str] = mapped_column(String(24))  # ok | error | invalid_output | budget_blocked
+    status: Mapped[str] = mapped_column(String(24))  # ok | error | invalid_output | truncated | budget_blocked
 
 
 class JobRun(Base):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from fanoos.config import Settings, load_watchlist
@@ -135,7 +135,8 @@ def record(session: Session) -> dict[str, Any]:
 def status(session: Session, settings: Settings) -> dict[str, Any]:
     by_stage = session.execute(
         select(LlmCall.stage, func.count(LlmCall.id), func.coalesce(func.sum(LlmCall.cost_usd), 0.0),
-               func.coalesce(func.sum(LlmCall.input_tokens), 0), func.coalesce(func.sum(LlmCall.output_tokens), 0))
+               func.coalesce(func.sum(LlmCall.input_tokens), 0), func.coalesce(func.sum(LlmCall.output_tokens), 0),
+               func.sum(case((LlmCall.status.in_(("ok", "budget_blocked")), 0), else_=1)))
         .where(LlmCall.ts >= month_start()).group_by(LlmCall.stage)).all()
     jobs = []
     for name in JOB_NAMES:
@@ -150,8 +151,8 @@ def status(session: Session, settings: Settings) -> dict[str, Any]:
     return {
         "demo": False,
         "budget": budget_status(session, settings).as_dict(),
-        "by_stage": [{"stage": s, "calls": n, "cost_usd": round(c, 4), "input_tokens": int(i),
-                      "output_tokens": int(o)} for s, n, c, i, o in by_stage],
+        "by_stage": [{"stage": s, "calls": n, "failed": int(f or 0), "cost_usd": round(c, 4), "input_tokens": int(i),
+                      "output_tokens": int(o)} for s, n, c, i, o, f in by_stage],
         "jobs": jobs,
         "counts": {
             "assets": session.scalar(select(func.count(Asset.id)).where(Asset.active.is_(True),
