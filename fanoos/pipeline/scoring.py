@@ -39,7 +39,7 @@ def _period_return(series: list[tuple[date, float]], start: date, end: date) -> 
 
 def run_scoring(session: Session, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
-    scored = skipped = 0
+    scored = no_data = 0
     cards = session.scalars(select(Card).outerjoin(CardScore).where(CardScore.card_id.is_(None)))
     for card in cards:
         created = card.created_at if card.created_at.tzinfo else card.created_at.replace(tzinfo=UTC)
@@ -51,7 +51,7 @@ def run_scoring(session: Session, now: datetime | None = None) -> dict:
         series = price_series(session, card.asset_id, start_d - timedelta(days=10))
         period = _period_return(series, start_d, end_d)
         if period is None:
-            skipped += 1
+            no_data += 1
             continue
         p0 = card.price_at_call or period[0]
         p1 = period[1]
@@ -61,11 +61,11 @@ def run_scoring(session: Session, now: datetime | None = None) -> dict:
         if asset and asset.benchmark_symbol and asset.benchmark_symbol != "USD":
             bench = session.scalar(select(Asset).where(Asset.symbol == asset.benchmark_symbol))
             if bench is None:
-                skipped += 1
+                no_data += 1
                 continue
             bp = _period_return(price_series(session, bench.id, start_d - timedelta(days=10)), start_d, end_d)
             if bp is None:
-                skipped += 1
+                no_data += 1
                 continue
             bench_ret = (bp[1] - bp[0]) / bp[0] * 100
 
@@ -73,4 +73,4 @@ def run_scoring(session: Session, now: datetime | None = None) -> dict:
                               benchmark_return_pct=round(bench_ret, 2), hit=is_hit(card.lean, ret, bench_ret)))
         scored += 1
     session.commit()
-    return {"scored": scored, "skipped": skipped}
+    return {"scored": scored, "no_price_data": no_data}

@@ -118,7 +118,7 @@ def test_scoring(session):
     session.add(Card(asset_id=a.id, horizon="month", lean="positive", confidence="high", body={}, fact_sheet={},
                      prompt_version="v", model="m"))  # not due yet
     session.commit()
-    assert run_scoring(session) == {"scored": 1, "skipped": 0}
+    assert run_scoring(session) == {"scored": 1, "no_price_data": 0}
     s = session.query(CardScore).one()
     assert s.hit and s.return_pct > 30
 

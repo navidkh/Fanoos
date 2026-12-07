@@ -1,0 +1,90 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, NavLink, Route, Routes, useMatch } from "react-router-dom";
+import { registerSW } from "virtual:pwa-register";
+import { HorizonProvider, OfflineBanner } from "./components/Common";
+import { AssetView } from "./screens/Asset";
+import { RecordScreen } from "./screens/Record";
+import { StatusScreen } from "./screens/Status";
+import { PickAsset, TodayList } from "./screens/Today";
+import "@fontsource/atkinson-hyperlegible/latin-400.css";
+import "@fontsource/atkinson-hyperlegible/latin-700.css";
+import "@fontsource-variable/bricolage-grotesque/opsz.css";
+import "@fontsource/vazirmatn/arabic-600.css";
+import "./styles.css";
+
+registerSW({ immediate: true });
+
+const icons = {
+  today: <path d="M12 3v2M5.6 5.6l1.4 1.4M3 12h2M18.4 5.6 17 7M21 12h-2M8 16a4 4 0 1 1 8 0M3 20h18" />,
+  record: <path d="M4 20V11M10 20V5M16 20v-6M3 20h18" />,
+  status: <path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6" />,
+};
+
+function Nav() {
+  const assetMatch = useMatch("/asset/:symbol");
+  return (
+    <nav className="nav" aria-label="Main">
+      <div className="rail-mark" aria-hidden="true">
+        <span lang="fa">فانوس</span>
+        <span>Fanoos</span>
+      </div>
+      {(
+        [
+          ["/", "Today", icons.today],
+          ["/record", "Record", icons.record],
+          ["/status", "Status", icons.status],
+        ] as const
+      ).map(([to, label, icon]) => (
+        <NavLink key={to} to={to} end={to !== "/"} className={({ isActive }) => (isActive || (to === "/" && assetMatch) ? "active" : "")}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+            {icon}
+          </svg>
+          <span>{label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function Split({ detail, active }: { detail: React.ReactNode; active: boolean }) {
+  return (
+    <div className={`split${active ? " detail-active" : ""}`}>
+      <div className="split-list">
+        <TodayList />
+      </div>
+      <div className="split-detail">{detail}</div>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <HorizonProvider>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <div className="app">
+        <Nav />
+        <main id="main">
+          <OfflineBanner />
+          <Routes>
+            <Route path="/" element={<Split detail={<PickAsset />} active={false} />} />
+            <Route path="/asset/:symbol" element={<Split detail={<AssetView />} active />} />
+            <Route path="/record" element={<RecordScreen />} />
+            <Route path="/status" element={<StatusScreen />} />
+            <Route path="*" element={<Split detail={<PickAsset />} active={false} />} />
+          </Routes>
+        </main>
+      </div>
+    </HorizonProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </StrictMode>,
+);
