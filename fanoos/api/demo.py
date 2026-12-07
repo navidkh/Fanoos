@@ -144,10 +144,10 @@ def status() -> dict[str, Any]:
     return {
         "demo": True,
         "budget": _budget(),
-        "by_stage": [{"stage": "triage", "calls": 310, "cost_usd": 0.42, "input_tokens": 4_100_000,
+        "by_stage": [{"stage": "triage", "calls": 310, "failed": 2, "cost_usd": 0.42, "input_tokens": 4_100_000,
                       "output_tokens": 520_000},
-                     {"stage": "week", "calls": 6, "cost_usd": 1.9, "input_tokens": 150_000, "output_tokens": 12_000},
-                     {"stage": "month", "calls": 6, "cost_usd": 0.78, "input_tokens": 300_000, "output_tokens": 18_000}],
+                     {"stage": "week", "calls": 6, "failed": 0, "cost_usd": 1.9, "input_tokens": 150_000, "output_tokens": 12_000},
+                     {"stage": "month", "calls": 6, "failed": 0, "cost_usd": 0.78, "input_tokens": 300_000, "output_tokens": 18_000}],
         "jobs": [{"name": n, "pending": False,
                   "last": {"status": "ok", "finished_at": (now - timedelta(hours=h)).isoformat(), "message": ""}}
                  for n, h in (("ingest", 1), ("triage", 1), ("week", 20), ("month", 160), ("scoring", 3))],

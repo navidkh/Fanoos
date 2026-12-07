@@ -48,7 +48,7 @@ fanoos/
     scoring.py       # evaluate past calls against prices
   llm/
     client.py        # Anthropic SDK wrapper: budget guard, logging, retries
-    prompts/         # versioned prompt files (triage_v1.md, weekly_v1.md, monthly_v1.md)
+    prompts/         # versioned prompt files (triage_v2.md, view_v1.md)
     schemas.py       # pydantic models for LLM JSON output
   report/            # render markdown/HTML report, Telegram, email
   api/               # FastAPI app

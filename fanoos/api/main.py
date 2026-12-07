@@ -30,6 +30,11 @@ async def lifespan(_: FastAPI):
     scheduler = None
     if not settings.demo_mode:
         init_db()
+        from fanoos.db import session_scope
+        from fanoos.pipeline.triage import repair_failed_triage
+
+        with session_scope() as s:
+            repair_failed_triage(s)
         if settings.run_worker:
             from fanoos.jobs import start_background
 

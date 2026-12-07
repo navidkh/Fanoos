@@ -142,7 +142,8 @@ class LLMClient:
             try:
                 parsed = schema.model_validate(extract_json(text))
             except (ValueError, ValidationError) as exc:
-                self._log(stage, model, False, tokens, cost_usd(model, *tokens), "invalid_output")
+                status = "truncated" if getattr(msg, "stop_reason", "") == "max_tokens" else "invalid_output"
+                self._log(stage, model, False, tokens, cost_usd(model, *tokens), status)
                 log.info("%s invalid output (attempt %d): %s", stage, attempt + 1, exc)
                 messages = messages + [
                     {"role": "assistant", "content": text or "{}"},
@@ -192,7 +193,9 @@ class LLMClient:
                 out[entry.custom_id] = schema.model_validate(extract_json(_text_of(msg)))
                 self._log(stage, model, True, tokens, cost, "ok")
             except (ValueError, ValidationError):
-                self._log(stage, model, True, tokens, cost, "invalid_output")
+                status = "truncated" if getattr(msg, "stop_reason", "") == "max_tokens" else "invalid_output"
+                log.warning("%s: unusable reply in batch (%s)", stage, status)
+                self._log(stage, model, True, tokens, cost, status)
         return out
 
     def run(self, *, stage: str, model: str, system: str, items: list[tuple[str, str, int]],

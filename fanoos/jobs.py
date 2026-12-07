@@ -128,6 +128,10 @@ def main(argv: list[str]) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
     init_db()
+    from fanoos.pipeline.triage import repair_failed_triage
+
+    with session_scope() as s:
+        repair_failed_triage(s)
     if len(argv) >= 2 and argv[0] == "run":
         if argv[1] not in JOB_NAMES:
             sys.exit(f"unknown job; choose from {', '.join(JOB_NAMES)}")

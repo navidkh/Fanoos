@@ -107,7 +107,7 @@ export interface RecordData {
 export interface StatusData {
   demo: boolean;
   budget: Budget;
-  by_stage: { stage: string; calls: number; cost_usd: number; input_tokens: number; output_tokens: number }[];
+  by_stage: { stage: string; calls: number; failed: number; cost_usd: number; input_tokens: number; output_tokens: number }[];
   jobs: { name: string; pending: boolean; last: { status: string; finished_at: string | null; message: string } | null }[];
   counts: { assets: number; articles: number; tagged: number; cards: number };
   config: {

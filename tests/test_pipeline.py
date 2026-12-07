@@ -136,3 +136,30 @@ def test_triage_respects_economy_cap(session, settings, watchlist):
     res = run_triage(session, settings, watchlist, LLMClient(session, settings, fake))
     assert res["triaged"] == 100
     assert session.query(ArticleTag).count() == 100
+
+
+def test_unusable_reply_keeps_articles_queued(session, settings, watchlist):
+    from fanoos.pipeline.ingest import sync_assets
+    from fanoos.pipeline.triage import repair_failed_triage
+
+    sync_assets(session, watchlist)
+    for i in range(5):
+        session.add(Article(url=f"https://e.com/{i}", url_hash=f"u{i}", title_hash=f"t{i}", title=f"ASML {i}",
+                            source="s", published_at=datetime.now(UTC)))
+    session.commit()
+    bad = FakeAnthropic(lambda kw: '{"items": [{"article_id": 1, "assets": ["AS')  # cut off mid-reply
+    res = run_triage(session, settings, watchlist, LLMClient(session, settings, bad))
+    assert res["failed"] == 5 and res["triaged"] == 0
+    assert session.query(Article).filter(Article.triaged_at.is_(None)).count() == 5
+
+    # an empty, valid reply means "nothing relevant": articles are done, no tags
+    empty = FakeAnthropic(lambda kw: '{"items": []}')
+    res = run_triage(session, settings, watchlist, LLMClient(session, settings, empty))
+    assert res["triaged"] == 5 and res["tags"] == 0
+
+    # the 0.1.1 repair puts them back when nothing was ever tagged
+    assert repair_failed_triage(session) == 5
+    good = FakeAnthropic(responder)
+    run_triage(session, settings, watchlist, LLMClient(session, settings, good))
+    assert session.query(ArticleTag).count() == 5
+    assert repair_failed_triage(session) == 0
