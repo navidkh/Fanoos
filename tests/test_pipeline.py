@@ -163,3 +163,28 @@ def test_unusable_reply_keeps_articles_queued(session, settings, watchlist):
     run_triage(session, settings, watchlist, LLMClient(session, settings, good))
     assert session.query(ArticleTag).count() == 5
     assert repair_failed_triage(session) == 0
+
+
+def test_reset_interrupted(engine, monkeypatch):
+    from sqlalchemy.orm import sessionmaker as sm
+
+    from fanoos import jobs
+    from fanoos.db.models import JobRun
+
+    maker = sm(bind=engine, expire_on_commit=False)
+    from contextlib import contextmanager
+
+    @contextmanager
+    def scope():
+        s = maker()
+        yield s
+        s.commit()
+        s.close()
+
+    monkeypatch.setattr(jobs, "session_scope", scope)
+    with scope() as s:
+        s.add(JobRun(name="week", status="running"))
+        s.add(JobRun(name="ingest", status="ok"))
+    assert jobs.reset_interrupted() == 1
+    with scope() as s:
+        assert s.query(JobRun).filter_by(status="running").count() == 0
