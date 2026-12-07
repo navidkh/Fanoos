@@ -1,0 +1,18 @@
+# Starting watchlist — example only, replace with your own picks.
+assets:
+  - {symbol: ASML,    name: ASML Holding,  asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [ASML]}
+  - {symbol: VOLV-B,  name: Volvo B,       asset_class: stock,  exchange: XSTO,   benchmark: OMXS30, aliases: [Volvo, AB Volvo]}
+  - {symbol: ERIC-B,  name: Ericsson B,    asset_class: stock,  exchange: XSTO,   benchmark: OMXS30, aliases: [Ericsson]}
+  - {symbol: NVDA,    name: NVIDIA,        asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [Nvidia]}
+  - {symbol: MSFT,    name: Microsoft,     asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [Microsoft]}
+  - {symbol: BTC,     name: Bitcoin,       asset_class: crypto, benchmark: USD, aliases: [Bitcoin]}
+  - {symbol: ETH,     name: Ethereum,      asset_class: crypto, benchmark: BTC, aliases: [Ethereum, Ether]}
+  - {symbol: SOL,     name: Solana,        asset_class: crypto, benchmark: BTC, aliases: [Solana]}
+  - {symbol: LINK,    name: Chainlink,     asset_class: crypto, benchmark: BTC, aliases: [Chainlink]}
+  - {symbol: ADA,     name: Cardano,       asset_class: crypto, benchmark: BTC, aliases: [Cardano]}
+
+schedule:
+  ingest_cron: "0 */2 * * *"
+  weekly_cron: "0 18 * * SUN"
+  monthly_cron: "0 8 1 * *"
+  scoring_cron: "0 7 * * *"
