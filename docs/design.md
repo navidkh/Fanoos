@@ -1,6 +1,6 @@
 # Fanoos — Technical Design
 
-Status: draft v0.1 (2026-12-07) · Owner: Navid
+Status: v0.1, implemented in the first release (2026-12-07) · Owner: Navid
 Product spec: [News-Driven Investment Assistant — Spec](https://claude.ai/artifact/Jjsr2SnexfVNwhmtYdf7ct)
 
 Fanoos is a personal decision-support tool. It reads news, fundamentals and macro data for a
@@ -28,7 +28,7 @@ watchlist and produces sourced **weekly** and **monthly** views per asset. It ne
 | Container | Tech | Responsibility |
 | --- | --- | --- |
 | `db` | PostgreSQL 16 | All state: articles, prices, metrics, cards, call log, token usage |
-| `worker` | Python 3.12, APScheduler | Runs scheduled jobs: ingest, triage, views, scoring |
+| `worker` | Python 3.12, APScheduler | Scheduled jobs: ingest, triage, views, scoring. Runs inside the `fanoos` app container (`RUN_WORKER=true`) or as its own process (`python -m fanoos.jobs`) |
 | `api` | Python 3.12, FastAPI | JSON API + serves the PWA front end; reachable only over Tailscale |
 | `notifier` | part of `worker` (v1) | Sends reports to Telegram bot and/or email |
 
@@ -72,10 +72,10 @@ web/                 # PWA: Vite + React + TypeScript, built into the api image
 
 ## 3. Data flow
 
-1. **Ingest** (every 2 h): each source adapter fetches new items and writes them to `articles`,
+1. **Ingest** (every 2 h, at :15): each source adapter fetches new items and writes them to `articles`,
    `prices_daily`, `fundamentals`, `macro_events`, `onchain_metrics`. Articles are deduped by
    normalized URL and by title hash.
-2. **Triage** (every 2 h, after ingest): untriaged articles are sent to Haiku in batches of 20. Output
+2. **Triage** (every 2 h, at :35): untriaged articles are sent to Haiku in batches of 20. Output
    per article: relevant assets, event type, sentiment (-2..+2), impact (0..3), one-line summary.
    Irrelevant articles (no asset, impact 0) are kept but excluded downstream.
 3. **Fact sheet** (before each view): pure code builds a JSON fact sheet per asset: price changes,

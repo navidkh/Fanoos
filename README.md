@@ -1,19 +1,73 @@
-# Fanoos
+# Fanoos · فانوس
 
-Personal decision-support tool: reads news, fundamentals and macro data for a watchlist of stocks and
-crypto, and produces sourced weekly and monthly views per asset. It never places trades.
+Fanoos ("lantern") reads news, fundamentals and macro data for your watchlist of stocks and crypto, and
+writes a sourced **1-week** and **1-month** view for each asset. Every fact in a view links to where it came
+from, and every view is scored once its horizon ends, so you can see whether it's worth listening to.
 
-Not financial advice. For personal use only.
+It never places trades. Decision support for your own research, not financial advice. Personal use only.
 
-- Technical design: [docs/design.md](docs/design.md)
-- Card output schema: [schemas/card.schema.json](schemas/card.schema.json)
+- Installable PWA for iPhone, iPad and Windows, works offline with the last views
+- Claude Haiku tags the news, Claude Sonnet writes the views; spend is capped per month
+- Two containers (Postgres, and the app with its built-in scheduler) on a home server such as CasaOS
 
-## Run (once code exists)
+Design: [docs/design.md](docs/design.md)
+
+## Install on CasaOS
+
+The `Image` workflow publishes a ready-made image to `ghcr.io/navidkh/fanoos` (amd64 and arm64) on every
+push to `main`, so CasaOS doesn't need to build anything.
+
+1. In CasaOS, open **App Store**, choose **Custom Install** (the + icon), then **Import**, and paste
+   [`casaos/docker-compose.yml`](casaos/docker-compose.yml).
+2. In the form, set `ANTHROPIC_API_KEY` on the *fanoos* container (and `MONTHLY_BUDGET_USD` if not 15). Install.
+3. Edit `/DATA/AppData/fanoos/config/watchlist.yaml` (CasaOS **Files** app) to list your assets, then restart
+   the app. On first start it is filled with the example watchlist.
+4. Publish it to your tailnet with HTTPS, which a PWA needs to install and work offline. On the server:
+
+   ```bash
+   sudo tailscale serve --bg --https=443 http://127.0.0.1:8088
+   ```
+
+   Open `https://<server-name>.<your-tailnet>.ts.net`, then **Share → Add to Home Screen** (iPhone/iPad) or
+   **Install app** (Chrome/Edge on Windows).
+5. In the app, go to **Status** and choose **Run now** on *Fetch news and prices*, then *Write 1-week views*.
+
+The app port is bound to `127.0.0.1` on purpose, so the CasaOS **Open** button won't work; use the tailnet
+address. Set a monthly spend limit in the Claude Console as well.
+
+## Run it with plain Docker Compose
 
 ```bash
-cp .env.example .env              # fill in keys
-cp config/watchlist.example.yaml config/watchlist.yaml
-docker compose up -d --build
+cp .env.example .env                                     # set POSTGRES_PASSWORD and ANTHROPIC_API_KEY
+docker compose up -d --build                             # builds the image from source
 ```
 
-The dashboard is served on `${TAILSCALE_IP}:8088`, reachable only over Tailscale.
+`config/watchlist.yaml` is created from the example on first start. Try it without any keys by setting
+`DEMO_MODE=true`: every screen then shows clearly labelled sample data.
+
+## Data sources
+
+| Data | Source | Key |
+| --- | --- | --- |
+| Stock prices | Yahoo Finance chart endpoint (unofficial) | none |
+| Crypto prices | CoinGecko | optional demo key |
+| News | Google News RSS search per asset, extra RSS feeds | none |
+| US company news, stock fundamentals | Finnhub | `FINNHUB_API_KEY` (free tier) |
+| Crypto TVL | DefiLlama | none |
+| US release dates (CPI, jobs, GDP, retail sales) | FRED | `FRED_API_KEY` (free) |
+| Central bank meetings | `events:` in `config/watchlist.yaml` | none |
+
+Check each provider's terms before relying on it. The free sources can change without notice; one failing
+source never stops a run, and the Status screen shows the last error.
+
+## Develop
+
+```bash
+pip install -e ".[dev]"
+DEMO_MODE=true uvicorn fanoos.api.main:app --reload     # API on :8000
+cd web && npm install && npm run dev                    # app on :5173, proxies /api
+pytest && ruff check .
+python -m fanoos.jobs run ingest                         # run one job by hand
+```
+
+Without `DATABASE_URL` the app uses a local SQLite file, which is fine for development.

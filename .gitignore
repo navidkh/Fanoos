@@ -5,3 +5,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+*.egg-info/
+*.db
+web/node_modules/
+web/dist/
