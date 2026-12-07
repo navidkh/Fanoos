@@ -15,7 +15,8 @@ Design: [docs/design.md](docs/design.md)
 ## Install on CasaOS
 
 The `Image` workflow publishes a ready-made image to `ghcr.io/navidkh/fanoos` (amd64 and arm64) on every
-push to `main`, so CasaOS doesn't need to build anything.
+push to `main`, tagged `latest` and with the version from `pyproject.toml` (for example `0.1.1`), so CasaOS
+doesn't need to build anything. To update, change the app's **Tag** in CasaOS to the new version.
 
 1. In CasaOS, open **App Store**, choose **Custom Install** (the + icon), then **Import**, and paste
    [`casaos/docker-compose.yml`](casaos/docker-compose.yml).
