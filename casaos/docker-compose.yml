@@ -41,10 +41,10 @@ services:
       TELEGRAM_BOT_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
       PUBLIC_URL: ""
-    # Plain HTTP on port 8088. For the installable app, put HTTPS in front with
-    #   tailscale serve --bg --https=443 http://127.0.0.1:8088
+    # Plain HTTP on port 47320. For the installable app, put HTTPS in front with
+    #   tailscale serve --bg --https=443 http://127.0.0.1:47320
     ports:
-      - "8088:8000"
+      - "47320:8000"
     volumes:
       - /DATA/AppData/fanoos/config:/app/config
     depends_on:
@@ -72,6 +72,6 @@ x-casaos:
   title: { en_us: Fanoos }
   tagline: { en_us: News-driven views on your stock and crypto watchlist }
   description: { en_us: Reads news, fundamentals and macro data and writes sourced weekly and monthly views per asset. Decision support only, not financial advice. }
-  port_map: "8088"
+  port_map: "47320"
   scheme: http
   index: /
