@@ -1,4 +1,4 @@
-import type { Confidence, Horizon, Lean } from "./types";
+import type { Action, Confidence, Horizon, Lean } from "./types";
 
 const locale = "en-GB";
 
@@ -48,3 +48,26 @@ export const leanShort: Record<Lean, string> = { positive: "Positive", neutral: 
 export const confWord: Record<Confidence, string> = { low: "Low confidence", medium: "Medium confidence", high: "High confidence" };
 export const horizonWord: Record<Horizon, string> = { week: "1 week", month: "1 month" };
 export const horizonLong: Record<Horizon, string> = { week: "this week", month: "this month" };
+
+export const actionWord: Record<Action, string> = {
+  consider_buying: "Consider buying",
+  wait: "Wait",
+  hold: "Hold",
+  consider_adding: "Consider adding",
+  consider_selling: "Consider selling",
+};
+
+/** warm = a reason to act on the upside, cool = a reason to get out, plain = no change. */
+export const actionTone: Record<Action, "warm" | "cool" | "plain"> = {
+  consider_buying: "warm",
+  consider_adding: "warm",
+  consider_selling: "cool",
+  hold: "plain",
+  wait: "plain",
+};
+
+export function oddsSentence(o: { calls: number; hits: number; rate: number | null } | null | undefined): string {
+  if (!o || o.calls === 0) return "No calls like this have been scored yet, so there is no track record to go on.";
+  if (o.calls < 5) return `Only ${o.calls} call${o.calls > 1 ? "s" : ""} like this scored so far, too few to judge.`;
+  return `Past calls like this were right ${o.hits} of ${o.calls} times (${Math.round(o.rate ?? 0)}%).`;
+}

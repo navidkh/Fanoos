@@ -45,13 +45,30 @@ class CardEvent(BaseModel):
     name: str
 
 
+Action = Literal["consider_buying", "wait", "hold", "consider_adding", "consider_selling"]
+
+
 class CardOut(BaseModel):
     asset: str
     horizon: Literal["week", "month"]
     lean: Literal["positive", "neutral", "negative"]
     confidence: Literal["low", "medium", "high"]
+    action: Action | None = None
+    action_reason: str = Field("", max_length=300)
     thesis: str = Field(max_length=300)
     facts: list[CardFact] = Field(min_length=1, max_length=6)
     risks: list[str] = Field(default_factory=list, max_length=4)
     upcoming_events: list[CardEvent] = Field(default_factory=list)
     invalidation: str = Field("", max_length=240)
+
+
+class DiscoveryItem(BaseModel):
+    name: str
+    kind: Literal["stock", "crypto"]
+    ticker_hint: str = ""
+    reason: str = Field(max_length=300)
+    headline_id: int | None = None
+
+
+class DiscoveryOut(BaseModel):
+    items: list[DiscoveryItem] = Field(default_factory=list, max_length=12)

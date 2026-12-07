@@ -9,9 +9,15 @@ const JOB_WORD: Record<string, string> = {
   triage: "Tag new articles",
   week: "Write 1-week views",
   month: "Write 1-month views",
+  discover: "Scan the news for new ideas",
   scoring: "Score past calls",
 };
-const STAGE_WORD: Record<string, string> = { triage: "Tagging articles", week: "1-week views", month: "1-month views" };
+const STAGE_WORD: Record<string, string> = {
+  triage: "Tagging articles",
+  week: "1-week views",
+  month: "1-month views",
+  discover: "Scanning for ideas",
+};
 
 interface InstallEvent extends Event {
   prompt: () => Promise<void>;
@@ -168,6 +174,15 @@ export function StatusScreen() {
                 <dd>{data.config.use_batch_api ? "On, half price" : "Off"}</dd>
               </dl>
             </div>
+          </section>
+
+          <section aria-labelledby="tg-title">
+            <h2 id="tg-title" className="section-title">Telegram alerts</h2>
+            <p className="muted">
+              {data.config.telegram_set
+                ? "On. You get the weekly and monthly views, and an alert when important bad news hits something you own."
+                : "Off. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the app's settings in CasaOS to get alerts."}
+            </p>
           </section>
 
           <section aria-labelledby="install-title">

@@ -47,6 +47,13 @@ class Asset(Base):
     benchmark_symbol: Mapped[str | None] = mapped_column(String(32))
     is_benchmark: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Where prices and news come from. Kept in the database so assets can be added in the app.
+    ticker: Mapped[str | None] = mapped_column(String(32))  # Yahoo-style, e.g. VOLV-B.ST
+    coingecko_id: Mapped[str | None] = mapped_column(String(64))
+    defillama: Mapped[str | None] = mapped_column(String(64))
+    news_query: Mapped[str | None] = mapped_column(String(160))
+    origin: Mapped[str | None] = mapped_column(String(16))  # config | app | discovered
+    removed: Mapped[bool | None] = mapped_column(Boolean, default=False)  # removed in the app; config won't re-add
 
 
 class Article(Base):
@@ -176,3 +183,52 @@ class JobRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16))  # requested | running | ok | error | skipped
     message: Mapped[str | None] = mapped_column(Text)
+
+
+class Holding(Base):
+    """Something the user owns. A closed holding (sold) is kept for history."""
+
+    __tablename__ = "holdings"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    buy_price: Mapped[float | None] = mapped_column(Float)
+    buy_date: Mapped[date | None] = mapped_column(Date)
+    quantity: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    asset: Mapped[Asset] = relationship()
+
+
+class Suggestion(Base):
+    """An asset outside the watchlist that the weekly news scan thinks is worth a look."""
+
+    __tablename__ = "suggestions"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    symbol: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(128))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    ticker: Mapped[str | None] = mapped_column(String(32))
+    coingecko_id: Mapped[str | None] = mapped_column(String(64))
+    exchange: Mapped[str | None] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), default="new")  # new | added | dismissed
+
+
+class Alert(Base):
+    """Telegram alerts already sent, so each piece of news alerts once."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id", ondelete="SET NULL"))
+    card_id: Mapped[int | None] = mapped_column(ForeignKey("cards.id", ondelete="SET NULL"))
+    text: Mapped[str] = mapped_column(Text)

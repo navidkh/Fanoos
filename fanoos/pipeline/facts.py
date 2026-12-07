@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from fanoos.db.models import Article, ArticleTag, Asset, Fundamental, MacroEvent, PriceDaily
+from fanoos.db.models import Article, ArticleTag, Asset, Fundamental, Holding, MacroEvent, PriceDaily
 from fanoos.llm.schemas import CardOut
 
 HORIZON_DAYS = {"week": 7, "month": 30}
@@ -129,6 +129,19 @@ def build_fact_sheet(session: Session, asset: Asset, horizon: str, max_articles:
                 item["price_change_since_pct"] = since_news
         items.append(item)
 
+    holding = open_holding(session, asset.id)
+    if holding is not None:
+        item: dict[str, Any] = {"id": f"holding:{asset.symbol}", "kind": "holding",
+                                "label": "The investor owns this asset"}
+        if holding.buy_date:
+            item["buy_date"] = holding.buy_date.isoformat()
+            item["days_held"] = (today - holding.buy_date).days
+        if holding.buy_price:
+            item["buy_price"] = round(holding.buy_price, 4)
+            if series:
+                item["gain_since_buy_pct"] = pct(holding.buy_price, series[-1][1])
+        items.append(item)
+
     horizon_end = today + timedelta(days=HORIZON_DAYS[horizon])
     for ev in session.scalars(select(MacroEvent).where(MacroEvent.event_date >= today,
                                                        MacroEvent.event_date <= horizon_end)
@@ -138,6 +151,29 @@ def build_fact_sheet(session: Session, asset: Asset, horizon: str, max_articles:
 
     return {"asset": {"symbol": asset.symbol, "name": asset.name, "class": asset.asset_class},
             "horizon": horizon, "as_of": now.isoformat(timespec="minutes"), "items": items}
+
+
+def open_holding(session: Session, asset_id: int) -> Holding | None:
+    return session.scalar(select(Holding).where(Holding.asset_id == asset_id, Holding.closed_at.is_(None))
+                          .order_by(Holding.id.desc()).limit(1))
+
+
+HELD_ACTIONS = {"hold", "consider_adding", "consider_selling"}
+FREE_ACTIONS = {"consider_buying", "wait"}
+
+
+def fit_action(action: str | None, lean: str, confidence: str, held: bool) -> str:
+    """Make sure the suggested action fits whether the investor owns the asset."""
+    strong = confidence in ("medium", "high")
+    if held:
+        if action in HELD_ACTIONS:
+            return action
+        if action == "consider_buying":
+            return "consider_adding"
+        return "consider_selling" if lean == "negative" and strong else "hold"
+    if action in FREE_ACTIONS:
+        return action
+    return "consider_buying" if lean == "positive" and strong else "wait"
 
 
 # ---- validation ------------------------------------------------------------------------------------
@@ -166,6 +202,8 @@ def source_info(item: dict[str, Any]) -> dict[str, Any]:
                 "title": item.get("title")}
     if kind == "fundamental":
         return {"kind": "fundamental", "label": f"{item.get('label')} ({item.get('source')}, {item.get('as_of')})"}
+    if kind == "holding":
+        return {"kind": "holding", "label": "Your holding"}
     if kind == "event":
         return {"kind": "event", "label": f"Calendar: {item.get('name')}, {item.get('date')}"}
     return {"kind": kind or "calc", "label": f"Calculated: {item.get('label')}"}
@@ -191,7 +229,12 @@ def validate_card(card: CardOut, sheet: dict[str, Any]) -> tuple[dict[str, Any],
     events = [{"date": e.date.isoformat(), "name": e.name} for e in card.upcoming_events
               if e.date.isoformat() in event_days]
 
+    held = any(it.get("kind") == "holding" for it in index.values())
+    action = fit_action(card.action, card.lean, card.confidence if len(facts) >= 2 else "low", held)
     body = {
+        "action": action,
+        "action_reason": card.action_reason,
+        "held": held,
         "thesis": card.thesis,
         "facts": facts,
         "risks": card.risks,

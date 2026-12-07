@@ -1,7 +1,7 @@
 """Worker: scheduled jobs plus manual run requests made from the app.
 
 Run the scheduler:   python -m fanoos.jobs   (or RUN_WORKER=true inside the API process)
-Run one job now:     python -m fanoos.jobs run ingest|triage|week|month|scoring
+Run one job now:     python -m fanoos.jobs run ingest|triage|week|month|discover|scoring|asset:SYM
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from fanoos.config import get_settings, load_watchlist
 from fanoos.db import init_db, session_scope
 from fanoos.db.models import Card, JobRun
 from fanoos.llm.client import BudgetExceeded, LLMClient
+from fanoos.pipeline.alerts import run_alerts
+from fanoos.pipeline.discover import run_discover
 from fanoos.pipeline.ingest import run_ingest
 from fanoos.pipeline.scoring import run_scoring
 from fanoos.pipeline.triage import run_triage
@@ -30,7 +32,8 @@ from fanoos.report.notify import notify
 from fanoos.sources.http import make_client
 
 log = logging.getLogger("fanoos.jobs")
-JOB_NAMES = ("ingest", "triage", "week", "month", "scoring")
+JOB_NAMES = ("ingest", "triage", "week", "month", "discover", "scoring")
+ASSET_JOB = "asset:"  # asset:SYM = fetch, tag and write both views for one newly added asset
 _lock = threading.Lock()  # one job at a time keeps DB and API usage simple
 
 
@@ -47,16 +50,31 @@ def _job(name: str) -> dict:
             return {"skipped": "ANTHROPIC_API_KEY not set"}
         llm = LLMClient(s, settings)
         if name == "triage":
-            return run_triage(s, settings, wl, llm)
+            result = run_triage(s, settings, wl, llm)
+            result["alerts"] = run_alerts(s, settings, llm)
+            return result
         if name in ("week", "month"):
             before = s.scalar(select(func.coalesce(func.max(Card.id), 0))) or 0
             # Fresh news first, so the view sees it.
             with make_client() as client:
                 run_ingest(s, settings, wl, client)
             run_triage(s, settings, wl, llm)
+            run_alerts(s, settings, llm)
             result = run_views(s, settings, name, llm)
+            result.pop("card_ids", None)
             result["notify"] = notify(s, settings, name, since_id=before)
             return result
+        if name == "discover":
+            with make_client() as client:
+                return run_discover(s, settings, wl, llm, client)
+        if name.startswith(ASSET_JOB):
+            symbol = name[len(ASSET_JOB):]
+            with make_client() as client:
+                run_ingest(s, settings, wl, client, only=[symbol])
+            run_triage(s, settings, wl, llm)
+            week = run_views(s, settings, "week", llm, only=[symbol])
+            month = run_views(s, settings, "month", llm, only=[symbol])
+            return {"symbol": symbol, "views": week["cards"] + month["cards"]}
     raise ValueError(f"unknown job {name}")
 
 
@@ -121,6 +139,7 @@ def configure(scheduler: BaseScheduler) -> BaseScheduler:
     _add(scheduler, "triage", sched.triage_cron, tz, lambda: execute("triage"))
     _add(scheduler, "week", sched.weekly_cron, tz, lambda: execute("week"))
     _add(scheduler, "month", sched.monthly_cron, tz, lambda: execute("month"))
+    _add(scheduler, "discover", sched.discover_cron, tz, lambda: execute("discover"))
     _add(scheduler, "scoring", sched.scoring_cron, tz, lambda: execute("scoring"))
     scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
     return scheduler
@@ -144,7 +163,7 @@ def main(argv: list[str]) -> None:
         repair_failed_triage(s)
     reset_interrupted()
     if len(argv) >= 2 and argv[0] == "run":
-        if argv[1] not in JOB_NAMES:
+        if argv[1] not in JOB_NAMES and not argv[1].startswith(ASSET_JOB):
             sys.exit(f"unknown job; choose from {', '.join(JOB_NAMES)}")
         execute(argv[1])
         return

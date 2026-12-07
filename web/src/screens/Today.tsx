@@ -3,7 +3,7 @@ import { Sparkline } from "../components/Charts";
 import { DemoNote, HorizonToggle, Problem, Skeleton, useHorizon } from "../components/Common";
 import { Lantern } from "../components/Lantern";
 import { useApi } from "../lib/api";
-import { ago, horizonLong, leanShort, pct, weekday } from "../lib/format";
+import { actionTone, actionWord, ago, horizonLong, pct, weekday } from "../lib/format";
 import type { Today as TodayData, TodayAsset } from "../lib/types";
 
 function joinNames(xs: string[]): string {
@@ -14,18 +14,23 @@ function joinNames(xs: string[]): string {
 const nb = (sym: string) => sym.replace(/-/g, "\u2011"); // keep ERIC-B on one line
 
 function headline(assets: TodayAsset[], when: string): string {
-  const pos = assets.filter((a) => a.lean === "positive").map((a) => nb(a.symbol));
-  const neg = assets.filter((a) => a.lean === "negative").map((a) => nb(a.symbol));
-  if (!assets.some((a) => a.lean)) return `No views written for ${when} yet.`;
-  if (!pos.length && !neg.length) return `Nothing stands out ${when}. Every view is neutral.`;
-  const parts = [];
-  if (pos.length) parts.push(`${joinNames(pos)} ${pos.length > 1 ? "lean" : "leans"} positive`);
-  if (neg.length) parts.push(`${joinNames(neg)} ${neg.length > 1 ? "lean" : "leans"} negative`);
-  return `${when[0].toUpperCase()}${when.slice(1)}, ${parts.join("; ")}.`;
+  if (!assets.some((a) => a.action)) return `No views written for ${when} yet.`;
+  const pick = (act: string) => assets.filter((a) => a.action === act && a.status === "ok").map((a) => nb(a.symbol));
+  const sell = pick("consider_selling");
+  const add = pick("consider_adding");
+  const buy = pick("consider_buying");
+  const parts: string[] = [];
+  if (sell.length) parts.push(`Consider selling ${joinNames(sell)}.`);
+  if (add.length) parts.push(`Consider adding to ${joinNames(add)}.`);
+  if (buy.length) parts.push(`${joinNames(buy)} ${buy.length > 1 ? "look" : "looks"} worth buying.`);
+  if (!parts.length) return `Nothing needs action ${when}.`;
+  return parts.join(" ");
 }
 
 function Row({ a, active }: { a: TodayAsset; active: boolean }) {
-  const leanText = a.lean ? (a.status === "insufficient" ? "Thin evidence" : leanShort[a.lean]) : "No view yet";
+  const label = !a.action ? "No view yet" : a.status === "insufficient" ? "Thin evidence" : actionWord[a.action];
+  const tone = a.action && a.status !== "insufficient" ? actionTone[a.action] : "none";
+  const sub = a.holding?.gain_pct != null ? `${pct(a.holding.gain_pct)} since bought` : pct(a.change_pct);
   return (
     <li>
       <Link to={`/asset/${encodeURIComponent(a.symbol)}`} className={`row${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
@@ -36,8 +41,8 @@ function Row({ a, active }: { a: TodayAsset; active: boolean }) {
         </span>
         <Sparkline values={a.spark} />
         <span className="row-figures">
-          <span className={`lean-word ${a.lean ?? "none"}`}>{leanText}</span>
-          <span className="muted small num">{pct(a.change_pct)}</span>
+          <span className={`action-word ${tone}`}>{label}</span>
+          <span className="muted small num">{sub}</span>
         </span>
       </Link>
     </li>
@@ -80,16 +85,30 @@ export function TodayList() {
         </section>
       )}
 
+      {data && data.assets.some((a) => a.held) && (
+        <section aria-labelledby="own-title">
+          <h2 id="own-title" className="section-title">You own</h2>
+          <ul className="rows">
+            {data.assets.filter((a) => a.held).map((a) => (
+              <Row key={a.symbol} a={a} active={a.symbol === symbol} />
+            ))}
+          </ul>
+        </section>
+      )}
+
       {data && (
         <section aria-labelledby="watch-title">
           <h2 id="watch-title" className="section-title">
-            Watchlist <span className="muted small">change over {horizon === "week" ? "the last week" : "the last month"}</span>
+            Watching <span className="muted small">change over {horizon === "week" ? "the last week" : "the last month"}</span>
+            <Link to="/ideas#add" className="title-action">Add an asset</Link>
           </h2>
           {data.assets.length === 0 ? (
-            <p className="empty">Your watchlist is empty. Add assets to config/watchlist.yaml on the server, then restart the worker.</p>
+            <p className="empty">
+              You aren't watching anything yet. <Link to="/ideas#add">Add a stock or coin</Link> to get started.
+            </p>
           ) : (
             <ul className="rows">
-              {data.assets.map((a) => (
+              {data.assets.filter((a) => !a.held).map((a) => (
                 <Row key={a.symbol} a={a} active={a.symbol === symbol} />
               ))}
             </ul>

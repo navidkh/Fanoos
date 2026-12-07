@@ -57,12 +57,31 @@ def _budget() -> dict[str, Any]:
     return {"spent_usd": 3.1, "cap_usd": 15.0, "ratio": 0.2067, "mode": "normal"}
 
 
+HELD = {"ERIC-B": (88.0, 40), "BTC": (78000.0, 0.05)}  # symbol -> (buy price, quantity)
+ACTIONS = {"ASML": "consider_buying", "ERIC-B": "consider_selling", "NVDA": "consider_buying", "VOLV-B": "wait",
+           "BTC": "hold", "ETH": "wait"}
+REASONS = {"consider_buying": "Orders are recovering and the valuation is below its average; no big event in the way.",
+           "consider_selling": "Guidance was cut and network spending stays weak; the reason to own it has weakened.",
+           "hold": "Evidence points both ways; nothing has changed the case for owning it.",
+           "wait": "No clear edge right now; check again after the rate decision."}
+
+
+def _holding(sym: str, last: float) -> dict[str, Any] | None:
+    if sym not in HELD:
+        return None
+    price, qty = HELD[sym]
+    return {"id": 1, "buy_price": price, "buy_date": (date.today() - timedelta(days=64)).isoformat(),
+            "quantity": qty, "gain_pct": round((last - price) / price * 100, 1), "value": round(qty * last, 2)}
+
+
 def today(horizon: str) -> dict[str, Any]:
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     assets = []
     for sym, name, cls, _ex, px, lean, conf, thesis in ASSETS:
         s = _series(sym, px)
-        assets.append({"symbol": sym, "name": name, "asset_class": cls, "lean": lean, "confidence": conf,
+        assets.append({"symbol": sym, "name": name, "asset_class": cls, "held": sym in HELD,
+                       "holding": _holding(sym, s[-1][1]), "action": ACTIONS[sym],
+                       "action_reason": REASONS[ACTIONS[sym]], "lean": lean, "confidence": conf,
                        "status": "ok", "thesis": thesis, "card_date": now.isoformat(), "last_close": s[-1][1],
                        "change_pct": _ret(s, 7 if horizon == "week" else 30), "spark": [c for _, c in s[-30:]]})
     return {"demo": True, "horizon": horizon, "generated_at": now.isoformat(), "budget": _budget(),
@@ -98,17 +117,22 @@ def asset_detail(symbol: str, horizon: str) -> dict[str, Any] | None:
                         if i > 1 else None})
     return {
         "demo": True,
-        "asset": {"symbol": sym, "name": name, "asset_class": cls, "exchange": ex},
+        "asset": {"symbol": sym, "name": name, "asset_class": cls, "exchange": ex, "watched": True},
+        "holding": _holding(sym, s[-1][1]),
+        "preparing": False,
+        "odds": {"calls": 14, "hits": 8, "rate": 57.1},
         "last_close": s[-1][1],
         "change": {"ret_1w": _ret(s, 7), "ret_1m": _ret(s, 30), "ret_3m": _ret(s, 91)},
         "prices": [{"date": d.isoformat(), "close": c} for d, c in s[-120:]],
         "card": {"id": 101, "horizon": horizon, "created_at": now.isoformat(), "lean": lean, "confidence": conf,
+                 "action": ACTIONS[sym], "action_reason": REASONS[ACTIONS[sym]],
                  "status": "ok", "thesis": thesis, "facts": facts,
                  "risks": ["A hawkish rate surprise hits the whole sector",
                            "Guidance cut at the next report"],
                  "upcoming_events": ev[:2], "invalidation": "A cut to guidance or a clear break below the 90-day low.",
                  "model": "claude-sonnet-5-5"},
-        "other": {"horizon": "week" if horizon == "month" else "month", "lean": "neutral", "confidence": "low"},
+        "other": {"horizon": "week" if horizon == "month" else "month", "lean": "neutral", "confidence": "low",
+                  "action": "hold" if sym in HELD else "wait"},
         "history": history,
         "news": [{"title": "Sample headline about the company", "url": "https://example.com/sample",
                   "source": "Sample News", "date": (now - timedelta(days=d)).isoformat(), "sentiment": sent,
@@ -150,11 +174,40 @@ def status() -> dict[str, Any]:
                      {"stage": "month", "calls": 6, "failed": 0, "cost_usd": 0.78, "input_tokens": 300_000, "output_tokens": 18_000}],
         "jobs": [{"name": n, "pending": False,
                   "last": {"status": "ok", "finished_at": (now - timedelta(hours=h)).isoformat(), "message": ""}}
-                 for n, h in (("ingest", 1), ("triage", 1), ("week", 20), ("month", 160), ("scoring", 3))],
+                 for n, h in (("ingest", 1), ("triage", 1), ("week", 20), ("month", 160), ("discover", 50), ("scoring", 3))],
         "counts": {"assets": len(ASSETS), "articles": 2140, "tagged": 1310, "cards": 84},
         "config": {"model_triage": "claude-haiku-5-5", "model_views": "claude-sonnet-5-5", "use_batch_api": True,
-                   "api_key_set": False,
+                   "api_key_set": False, "telegram_set": False,
                    "schedule": {"ingest_cron": "15 */2 * * *", "triage_cron": "35 */2 * * *",
                                 "weekly_cron": "0 18 * * SUN", "monthly_cron": "0 8 1 * *",
                                 "scoring_cron": "0 7 * * *"}},
     }
+
+
+def ideas(horizon: str) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    picks = [{"symbol": sym, "name": name, "asset_class": cls, "lean": lean, "confidence": conf,
+              "reason": REASONS["consider_buying"], "card_date": now.isoformat(),
+              "odds": {"calls": 9, "hits": 6, "rate": 66.7} if conf == "high" else {"calls": 14, "hits": 8, "rate": 57.1}}
+             for sym, name, cls, _ex, _px, lean, conf, _t in ASSETS if ACTIONS[sym] == "consider_buying"]
+    picks.sort(key=lambda p: p["confidence"] != "high")
+    return {"demo": True, "horizon": horizon, "picks": picks, "last_scan": (now - timedelta(days=2)).isoformat(),
+            "suggestions": [
+                {"id": 1, "symbol": "SAAB-B", "name": "Saab AB", "asset_class": "stock", "exchange": "XSTO",
+                 "reason": "Sample: won a large defence contract and raised its full-year sales outlook.",
+                 "url": "https://example.com/sample", "source": "Sample News", "created_at": now.isoformat()},
+                {"id": 2, "symbol": "SOL", "name": "Solana", "asset_class": "crypto", "exchange": None,
+                 "reason": "Sample: a spot ETF application moved forward and inflows rose for three weeks.",
+                 "url": "https://example.com/sample", "source": "Sample News", "created_at": now.isoformat()}]}
+
+
+def search(q: str) -> dict[str, Any]:
+    pool = [{"symbol": "SAAB-B", "name": "Saab AB", "asset_class": "stock", "ticker": "SAAB-B.ST", "coingecko_id": None,
+             "exchange": "XSTO", "rank": None},
+            {"symbol": "ASML", "name": "ASML Holding N.V.", "asset_class": "stock", "ticker": "ASML",
+             "coingecko_id": None, "exchange": "NASDAQ", "rank": None},
+            {"symbol": "SOL", "name": "Solana", "asset_class": "crypto", "ticker": None, "coingecko_id": "solana",
+             "exchange": None, "rank": 6}]
+    ql = q.lower()
+    hits = [p for p in pool if ql in p["name"].lower() or ql in p["symbol"].lower()] or pool
+    return {"demo": True, "errors": [], "results": [{**p, "watched": p["symbol"] == "ASML"} for p in hits]}
