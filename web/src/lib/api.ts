@@ -62,6 +62,27 @@ export function useApi<T>(path: string, refreshMs = 0): Resource<T> {
   return { data, error, loading, reload: load };
 }
 
+/** Change something on the server, then forget cached screens so they show the change. */
+export async function send<T = unknown>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const j = await res.json();
+      detail = typeof j.detail === "string" ? j.detail : detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  cache.clear();
+  return res.json() as Promise<T>;
+}
+
 export async function requestJob(name: string): Promise<{ queued: boolean; reason?: string; demo?: boolean }> {
   const res = await fetch(`/api/jobs/${name}`, { method: "POST" });
   if (!res.ok) throw new ApiError(res.status, res.statusText);

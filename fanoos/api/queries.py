@@ -9,10 +9,21 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from fanoos.config import Settings, load_watchlist
-from fanoos.db.models import Article, ArticleTag, Asset, Card, CardScore, JobRun, LlmCall, MacroEvent
-from fanoos.jobs import JOB_NAMES
+from fanoos.db.models import (
+    Article,
+    ArticleTag,
+    Asset,
+    Card,
+    CardScore,
+    Holding,
+    JobRun,
+    LlmCall,
+    MacroEvent,
+    Suggestion,
+)
+from fanoos.jobs import ASSET_JOB, JOB_NAMES
 from fanoos.llm.client import budget_status, month_start
-from fanoos.pipeline.facts import HORIZON_DAYS, price_series, returns
+from fanoos.pipeline.facts import HORIZON_DAYS, fit_action, open_holding, pct, price_series, returns
 
 
 def _iso(dt: datetime | date | None) -> str | None:
@@ -28,9 +39,35 @@ def _latest_card(session: Session, asset_id: int, horizon: str) -> Card | None:
                           .order_by(Card.id.desc()).limit(1))
 
 
-def card_dict(card: Card) -> dict[str, Any]:
+def card_action(card: Card, held: bool) -> str:
+    """Older cards (before 0.2) have no action; derive one so every card shows a suggestion."""
+    b = card.body or {}
+    action = b.get("action")
+    if action and bool(b.get("held")) == held:
+        return action
+    return fit_action(None, card.lean, card.confidence, held)
+
+
+def holding_dict(h: Holding | None, last_close: float | None) -> dict[str, Any] | None:
+    if h is None:
+        return None
+    return {"id": h.id, "buy_price": h.buy_price, "buy_date": h.buy_date.isoformat() if h.buy_date else None,
+            "quantity": h.quantity, "gain_pct": pct(h.buy_price, last_close) if h.buy_price else None,
+            "value": round(h.quantity * last_close, 2) if h.quantity and last_close else None}
+
+
+def odds(session: Session, horizon: str, lean: str, confidence: str) -> dict[str, Any]:
+    """How often past calls with the same horizon, lean and confidence were right."""
+    hits = [s.hit for s in session.scalars(
+        select(CardScore).join(Card, Card.id == CardScore.card_id)
+        .where(Card.horizon == horizon, Card.lean == lean, Card.confidence == confidence))]
+    return {"calls": len(hits), "hits": sum(hits), "rate": _rate(len(hits), sum(hits))}
+
+
+def card_dict(card: Card, held: bool = False) -> dict[str, Any]:
     b = card.body or {}
     return {"id": card.id, "horizon": card.horizon, "created_at": _iso(card.created_at), "lean": card.lean,
+            "action": card_action(card, held), "action_reason": b.get("action_reason", ""),
             "confidence": card.confidence, "status": card.status, "thesis": b.get("thesis", ""),
             "facts": [{"text": f["text"], "source": f.get("source", {})} for f in b.get("facts", [])],
             "risks": b.get("risks", []), "upcoming_events": b.get("upcoming_events", []),
@@ -56,8 +93,13 @@ def today(session: Session, settings: Settings, horizon: str) -> dict[str, Any]:
         card = _latest_card(session, a.id, horizon)
         if card and (latest_ts is None or card.created_at > latest_ts):
             latest_ts = card.created_at
+        holding = open_holding(session, a.id)
+        last = series[-1][1] if series else None
         out_assets.append({
             "symbol": a.symbol, "name": a.name, "asset_class": a.asset_class,
+            "held": holding is not None, "holding": holding_dict(holding, last),
+            "action": card_action(card, holding is not None) if card else None,
+            "action_reason": (card.body or {}).get("action_reason") if card else None,
             "lean": card.lean if card else None, "confidence": card.confidence if card else None,
             "status": card.status if card else None, "thesis": (card.body or {}).get("thesis") if card else None,
             "card_date": _iso(card.created_at) if card else None,
@@ -76,6 +118,10 @@ def asset_detail(session: Session, symbol: str, horizon: str) -> dict[str, Any] 
         return None
     series = price_series(session, a.id, date.today() - timedelta(days=180))
     card = _latest_card(session, a.id, horizon)
+    holding = open_holding(session, a.id)
+    held = holding is not None
+    preparing = bool(session.scalar(select(JobRun.id).where(JobRun.name == f"{ASSET_JOB}{a.symbol}",
+                                                            JobRun.status.in_(("requested", "running")))))
     other_h = "month" if horizon == "week" else "week"
     other = _latest_card(session, a.id, other_h)
     hist_rows = session.execute(
@@ -87,12 +133,17 @@ def asset_detail(session: Session, symbol: str, horizon: str) -> dict[str, Any] 
         .order_by(Article.published_at.desc()).limit(8)).all()
     return {
         "demo": False,
-        "asset": {"symbol": a.symbol, "name": a.name, "asset_class": a.asset_class, "exchange": a.exchange},
+        "asset": {"symbol": a.symbol, "name": a.name, "asset_class": a.asset_class, "exchange": a.exchange,
+                  "watched": bool(a.active and not a.is_benchmark)},
+        "holding": holding_dict(holding, series[-1][1] if series else None),
+        "preparing": preparing,
+        "odds": odds(session, card.horizon, card.lean, card.confidence) if card else None,
         "last_close": series[-1][1] if series else None,
         "change": returns(series),
         "prices": [{"date": d.isoformat(), "close": round(c, 4)} for d, c in series[-120:]],
-        "card": card_dict(card) if card else None,
-        "other": {"horizon": other_h, "lean": other.lean, "confidence": other.confidence} if other else None,
+        "card": card_dict(card, held) if card else None,
+        "other": {"horizon": other_h, "lean": other.lean, "confidence": other.confidence,
+                  "action": card_action(other, held)} if other else None,
         "history": [{"id": c.id, "created_at": _iso(c.created_at), "horizon": c.horizon, "lean": c.lean,
                      "confidence": c.confidence,
                      "score": {"return_pct": s.return_pct, "benchmark_return_pct": s.benchmark_return_pct,
@@ -163,5 +214,35 @@ def status(session: Session, settings: Settings) -> dict[str, Any]:
         },
         "config": {"model_triage": settings.model_triage, "model_views": settings.model_views,
                    "use_batch_api": settings.use_batch_api, "api_key_set": bool(settings.anthropic_api_key),
+                   "telegram_set": bool(settings.telegram_bot_token and settings.telegram_chat_id),
                    "schedule": sched.model_dump()},
+    }
+
+
+def ideas(session: Session, horizon: str) -> dict[str, Any]:
+    """Assets you don't own with a 'consider buying' view, strongest first, plus new suggestions."""
+    rank = {"high": 0, "medium": 1, "low": 2}
+    picks = []
+    for a in session.scalars(select(Asset).where(Asset.active.is_(True), Asset.is_benchmark.is_(False))):
+        if open_holding(session, a.id) is not None:
+            continue
+        card = _latest_card(session, a.id, horizon)
+        if card is None or card.status != "ok" or card_action(card, False) != "consider_buying":
+            continue
+        b = card.body or {}
+        picks.append({"symbol": a.symbol, "name": a.name, "asset_class": a.asset_class, "lean": card.lean,
+                      "confidence": card.confidence, "reason": b.get("action_reason") or b.get("thesis", ""),
+                      "card_date": _iso(card.created_at),
+                      "odds": odds(session, card.horizon, card.lean, card.confidence)})
+    picks.sort(key=lambda p: (rank.get(p["confidence"], 9), p["symbol"]))
+    sugg = session.scalars(select(Suggestion).where(Suggestion.status == "new").order_by(Suggestion.id.desc())
+                           .limit(12))
+    last_scan = session.scalar(select(JobRun).where(JobRun.name == "discover", JobRun.status == "ok")
+                               .order_by(JobRun.id.desc()).limit(1))
+    return {
+        "demo": False, "horizon": horizon, "picks": picks,
+        "suggestions": [{"id": s.id, "symbol": s.symbol, "name": s.name, "asset_class": s.asset_class,
+                         "exchange": s.exchange, "reason": s.reason, "url": s.url, "source": s.source,
+                         "created_at": _iso(s.created_at)} for s in sugg],
+        "last_scan": _iso(last_scan.finished_at) if last_scan else None,
     }

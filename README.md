@@ -4,6 +4,10 @@ Fanoos ("lantern") reads news, fundamentals and macro data for your watchlist of
 writes a sourced **1-week** and **1-month** view for each asset. Every fact in a view links to where it came
 from, and every view is scored once its horizon ends, so you can see whether it's worth listening to.
 
+For assets you own it suggests **hold, consider adding or consider selling**; for the rest, **consider
+buying or wait**, always with the reasons and how often similar past calls were right. A weekly news scan
+suggests new stocks and coins, and Telegram alerts you when important bad news hits something you own.
+
 It never places trades. Decision support for your own research, not financial advice. Personal use only.
 
 - Installable PWA for iPhone, iPad and Windows, works offline with the last views
@@ -46,6 +50,17 @@ docker compose up -d --build                             # builds the image from
 
 `config/watchlist.yaml` is created from the example on first start. Try it without any keys by setting
 `DEMO_MODE=true`: every screen then shows clearly labelled sample data.
+
+## Telegram alerts
+
+1. In Telegram, open **@BotFather**, send `/newbot`, pick a name. It replies with a **token**.
+2. Send any message to your new bot, then open
+   `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy `"chat":{"id": ...}`.
+3. In CasaOS, open Fanoos **Settings**, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and set `PUBLIC_URL`
+   to your Fanoos address so alerts link to the app. Save.
+
+You then get the weekly and monthly views, and an alert (with a fresh 1-week view) when news rated
+important and negative, or top impact, hits an asset you own.
 
 ## Data sources
 

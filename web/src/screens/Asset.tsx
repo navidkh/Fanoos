@@ -1,9 +1,11 @@
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { PriceChart } from "../components/Charts";
 import { DemoNote, Problem, Skeleton, useHorizon } from "../components/Common";
 import { Lantern } from "../components/Lantern";
-import { useApi } from "../lib/api";
-import { confWord, day, horizonWord, leanShort, leanWord, money, pct, weekday } from "../lib/format";
+import { send, useApi } from "../lib/api";
+import { HoldingPanel } from "../components/HoldingPanel";
+import { actionTone, actionWord, confWord, day, horizonWord, leanShort, money, oddsSentence, pct, weekday } from "../lib/format";
 import type { AssetDetail, FactSource } from "../lib/types";
 
 function Source({ s }: { s: FactSource }) {
@@ -27,7 +29,22 @@ function sentimentWord(s: number): string {
 export function AssetView() {
   const { symbol = "" } = useParams();
   const { horizon, setHorizon } = useHorizon();
-  const { data, error, loading, reload } = useApi<AssetDetail>(`/api/assets/${encodeURIComponent(symbol)}?horizon=${horizon}`);
+  const navigate = useNavigate();
+  const [note, setNote] = useState<string>();
+  const { data, error, loading, reload } = useApi<AssetDetail>(
+    `/api/assets/${encodeURIComponent(symbol)}?horizon=${horizon}`,
+    note ? 20_000 : 0,
+  );
+
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    try {
+      await fn();
+      setNote(done);
+      reload();
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
 
   if (error && !data) return <div className="asset"><Problem error={error} onRetry={reload} /></div>;
   if (loading && !data) return <div className="asset"><Skeleton lines={9} /></div>;
@@ -61,21 +78,28 @@ export function AssetView() {
         </div>
       </header>
 
+      {data.preparing && (
+        <p className="preparing">Fanoos is fetching news and writing views for {asset.symbol}. This takes a few minutes.</p>
+      )}
+
       {card ? (
-        <section className={`verdict ${card.lean}`} aria-label="Current view">
+        <section className={`verdict ${actionTone[card.action]}`} aria-label="Current view">
           <Lantern lean={card.lean} confidence={card.confidence} size={88} />
           <div>
-            <p className="verdict-lean">{leanWord[card.lean]}</p>
+            <p className="verdict-lean">{actionWord[card.action]}</p>
+            {card.action_reason && <p className="action-reason">{card.action_reason}</p>}
             <p className="muted">
-              {confWord[card.confidence]}. {horizonWord[card.horizon]} view, written {day(card.created_at)}.
+              {leanShort[card.lean]} lean, {confWord[card.confidence].toLowerCase()}. {horizonWord[card.horizon]} view, written{" "}
+              {day(card.created_at)}.
             </p>
+            <p className="odds small">{oddsSentence(data.odds)}</p>
             <p className="thesis">{card.thesis}</p>
             {card.status === "insufficient" && (
               <p className="warn small">Fewer than two facts passed the source check, so this view is marked low confidence.</p>
             )}
             {data.other && (
               <button type="button" className="link-button small" onClick={() => setHorizon(data.other!.horizon)}>
-                {horizonWord[data.other.horizon]} view: {leanShort[data.other.lean].toLowerCase()}, {data.other.confidence} confidence
+                {horizonWord[data.other.horizon]} view: {actionWord[data.other.action].toLowerCase()}, {data.other.confidence} confidence
               </button>
             )}
           </div>
@@ -85,6 +109,10 @@ export function AssetView() {
           <Lantern lean={null} confidence={null} size={88} />
           <p className="muted">No {horizonWord[horizon]} view for {asset.symbol} yet.</p>
         </section>
+      )}
+
+      {asset.watched && (
+        <HoldingPanel symbol={asset.symbol} holding={data.holding} lastClose={data.last_close} demo={data.demo} onChange={reload} />
       )}
 
       <PriceChart prices={data.prices} markers={markers} />
@@ -181,6 +209,24 @@ export function AssetView() {
             </tbody>
           </table>
         </section>
+      )}
+
+      {note && <p className="muted small" role="status">{note}</p>}
+      {asset.watched && !data.demo && (
+        <div className="asset-tools">
+          <button type="button" className="button" disabled={data.preparing}
+            onClick={() => act(() => send("POST", `/api/assets/${encodeURIComponent(asset.symbol)}/refresh`), "Queued. Fresh views arrive in a few minutes.")}>
+            Write fresh views now
+          </button>
+          <button type="button" className="button quiet" disabled={!!data.holding}
+            title={data.holding ? "Mark it as sold first" : undefined}
+            onClick={() => act(async () => {
+              await send("DELETE", `/api/assets/${encodeURIComponent(asset.symbol)}`);
+              navigate("/");
+            }, "Removed")}>
+            Stop watching
+          </button>
+        </div>
       )}
 
       <p className="fine">

@@ -9,7 +9,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from fanoos.config import AssetConfig, Settings, Watchlist
+from fanoos.config import Settings, Watchlist
 from fanoos.db.models import Article, Asset, Fundamental, MacroEvent, PriceDaily
 from fanoos.sources import fundamentals, macro, news, prices
 
@@ -17,29 +17,50 @@ log = logging.getLogger(__name__)
 
 
 def sync_assets(session: Session, wl: Watchlist) -> dict[str, Asset]:
-    """Make the assets table match the watchlist (benchmarks included, marked as such)."""
+    """Bring assets from watchlist.yaml into the database. The database is the real watchlist: assets
+    added in the app stay, and assets removed in the app are not re-added from the file."""
     existing = {a.symbol: a for a in session.scalars(select(Asset))}
-    seen: set[str] = set()
+    in_config: set[str] = set()
     for a in wl.assets:
-        row = existing.get(a.symbol) or Asset(symbol=a.symbol)
+        in_config.add(a.symbol)
+        row = existing.get(a.symbol)
+        if row is not None and row.removed:
+            continue
+        if row is None:
+            row = Asset(symbol=a.symbol, origin="config")
+            session.add(row)
         row.name, row.asset_class, row.exchange = a.name, a.asset_class, a.exchange
         row.aliases, row.benchmark_symbol = a.aliases, a.benchmark
-        row.is_benchmark, row.active = False, True
-        session.add(row)
-        seen.add(a.symbol)
+        row.ticker = a.ticker or (a.symbol if a.asset_class == "stock" else None)
+        row.coingecko_id, row.defillama, row.news_query = a.coingecko_id, a.defillama, a.news_query
+        row.is_benchmark, row.active, row.removed = False, True, False
+        row.origin = row.origin or "config"
     for b in wl.benchmarks:
-        if b.symbol in seen:
-            continue
-        row = existing.get(b.symbol) or Asset(symbol=b.symbol)
+        in_config.add(b.symbol)
+        row = existing.get(b.symbol)
+        if row is None:
+            row = Asset(symbol=b.symbol, origin="config", aliases=[])
+            session.add(row)
+        if not row.is_benchmark and row.active and not row.removed:
+            continue  # also a watched asset: keep it as one
         row.name, row.asset_class, row.is_benchmark, row.active = b.name, b.asset_class, True, True
-        row.aliases = row.aliases or []
-        session.add(row)
-        seen.add(b.symbol)
+        row.ticker, row.coingecko_id = b.ticker, b.coingecko_id
+        row.origin = row.origin or "config"
     for sym, row in existing.items():
-        if sym not in seen:
+        # Only assets that came from the file leave when they leave the file.
+        if sym not in in_config and (row.origin or "config") == "config":
             row.active = False
     session.flush()
     return {a.symbol: a for a in session.scalars(select(Asset))}
+
+
+def watched_assets(session: Session) -> list[Asset]:
+    return list(session.scalars(select(Asset).where(Asset.active.is_(True), Asset.is_benchmark.is_(False))
+                                .order_by(Asset.symbol)))
+
+
+def news_query_for(a: Asset) -> str:
+    return a.news_query or (f'"{a.name}" stock' if a.asset_class == "stock" else f"{a.name} crypto")
 
 
 def store_bars(session: Session, asset: Asset, bars: list[prices.Bar]) -> int:
@@ -85,18 +106,27 @@ def store_events(session: Session, events: list[macro.Event]) -> int:
     return added
 
 
-def _price_bars(client: httpx.Client, settings: Settings, cfg: AssetConfig | None, ticker: str | None,
-                coingecko_id: str | None) -> list[prices.Bar]:
-    if coingecko_id:
-        return prices.coingecko_daily(client, coingecko_id, api_key=settings.coingecko_api_key)
+def _price_bars(client: httpx.Client, settings: Settings, a: Asset) -> list[prices.Bar]:
+    if a.coingecko_id:
+        return prices.coingecko_daily(client, a.coingecko_id, api_key=settings.coingecko_api_key)
+    ticker = a.ticker or (a.symbol if a.asset_class == "stock" else None)
     if ticker:
         return prices.yahoo_daily(client, ticker)
     return []
 
 
-def run_ingest(session: Session, settings: Settings, wl: Watchlist, client: httpx.Client) -> dict:
+def run_ingest(session: Session, settings: Settings, wl: Watchlist, client: httpx.Client,
+               only: list[str] | None = None) -> dict:
+    """Fetch everything for the watched assets (or only the given symbols)."""
     summary = {"prices": 0, "articles": 0, "events": 0, "fundamentals": 0, "errors": []}
-    assets = sync_assets(session, wl)
+    sync_assets(session, wl)
+    active = list(session.scalars(select(Asset).where(Asset.active.is_(True)).order_by(Asset.symbol)))
+    watched = [a for a in active if not a.is_benchmark]
+    if only:
+        wanted = set(only)
+        bench = {a.benchmark_symbol for a in watched if a.symbol in wanted}
+        active = [a for a in active if a.symbol in wanted or a.symbol in bench]
+        watched = [a for a in watched if a.symbol in wanted]
 
     def guard(label: str, fn):
         try:
@@ -106,56 +136,51 @@ def run_ingest(session: Session, settings: Settings, wl: Watchlist, client: http
             summary["errors"].append(f"{label}: {exc.__class__.__name__}")
             return None
 
-    # Prices for watchlist assets and benchmarks
-    for a in wl.assets:
-        bars = guard(f"prices {a.symbol}", lambda a=a: _price_bars(
-            client, settings, a, None if a.asset_class == "crypto" else a.price_ticker, a.coingecko_id))
+    # Prices for watched assets and benchmarks
+    for a in active:
+        bars = guard(f"prices {a.symbol}", lambda a=a: _price_bars(client, settings, a))
         if bars:
-            summary["prices"] += store_bars(session, assets[a.symbol], bars)
-    for b in wl.benchmarks:
-        bars = guard(f"prices {b.symbol}", lambda b=b: _price_bars(
-            client, settings, None, b.ticker if not b.coingecko_id else None, b.coingecko_id))
-        if bars:
-            summary["prices"] += store_bars(session, assets[b.symbol], bars)
+            summary["prices"] += store_bars(session, a, bars)
 
     # News
     items: list[news.NewsItem] = []
-    for a in wl.assets:
-        query = a.news_query or (f'"{a.name}" stock' if a.asset_class == "stock" else f"{a.name} crypto")
-        got = guard(f"news {a.symbol}", lambda q=query: news.fetch_feed(
-            client, news.google_news_url(q, settings.news_lookback_days), "Google News"))
+    for a in watched:
+        got = guard(f"news {a.symbol}", lambda a=a: news.fetch_feed(
+            client, news.google_news_url(news_query_for(a), settings.news_lookback_days), "Google News"))
         items.extend(got or [])
         if settings.finnhub_api_key and a.asset_class == "stock" and (a.exchange or "").upper() in (
-                "NASDAQ", "NYSE"):
+                "NASDAQ", "NYSE", "NMS", "NYQ", "NGM", "NCM"):
             got = guard(f"finnhub news {a.symbol}", lambda a=a: news.finnhub_company_news(
-                client, a.price_ticker, settings.finnhub_api_key, settings.news_lookback_days))
+                client, a.ticker or a.symbol, settings.finnhub_api_key, settings.news_lookback_days))
             items.extend(got or [])
-    for url in wl.feeds:
-        items.extend(guard(f"feed {url}", lambda url=url: news.fetch_feed(client, url)) or [])
+    if not only:
+        for url in wl.feeds:
+            items.extend(guard(f"feed {url}", lambda url=url: news.fetch_feed(client, url)) or [])
     summary["articles"] = store_news(session, items, settings.news_lookback_days)
 
     # Fundamentals
     today = date.today()
-    for a in wl.assets:
+    for a in watched:
         metrics: dict[str, float] = {}
+        source = ""
         if a.asset_class == "stock" and settings.finnhub_api_key:
             metrics = guard(f"fundamentals {a.symbol}", lambda a=a: fundamentals.finnhub_metrics(
-                client, a.price_ticker, settings.finnhub_api_key)) or {}
+                client, a.ticker or a.symbol, settings.finnhub_api_key)) or {}
             source = "finnhub"
         elif a.defillama:
             tvl = guard(f"tvl {a.symbol}", lambda a=a: fundamentals.defillama_tvl(client, a.defillama))
             metrics = {"tvl_usd": tvl} if tvl else {}
             source = "defillama"
         for name, value in metrics.items():
-            session.merge(Fundamental(asset_id=assets[a.symbol].id, as_of=today, metric=name, value=value,
-                                      source=source))
+            session.merge(Fundamental(asset_id=a.id, as_of=today, metric=name, value=value, source=source))
             summary["fundamentals"] += 1
 
     # Macro calendar
-    events = [macro.Event(e.date, e.name, e.region, e.importance, "config") for e in wl.events]
-    if settings.fred_api_key:
-        events.extend(guard("fred", lambda: macro.fred_upcoming(client, settings.fred_api_key)) or [])
-    summary["events"] = store_events(session, events)
+    if not only:
+        events = [macro.Event(e.date, e.name, e.region, e.importance, "config") for e in wl.events]
+        if settings.fred_api_key:
+            events.extend(guard("fred", lambda: macro.fred_upcoming(client, settings.fred_api_key)) or [])
+        summary["events"] = store_events(session, events)
 
     session.commit()
     return summary

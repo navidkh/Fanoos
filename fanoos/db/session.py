@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -43,12 +43,38 @@ def get_sessionmaker(engine: Engine | None = None) -> sessionmaker[Session]:
     return sessionmaker(bind=engine or get_engine(), expire_on_commit=False)
 
 
+def migrate(engine: Engine) -> list[str]:
+    """Add columns that newer versions introduced to tables that already exist. Only nullable/defaulted
+    columns are ever added, which every database supports with a plain ALTER TABLE."""
+    insp = inspect(engine)
+    added = []
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                coltype = col.type.compile(dialect=engine.dialect)
+                default = ""
+                if col.default is not None and getattr(col.default, "is_scalar", False):
+                    v = col.default.arg
+                    default = f" DEFAULT {'TRUE' if v is True else 'FALSE' if v is False else repr(v)}"
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {coltype}{default}'))
+                added.append(f"{table.name}.{col.name}")
+    if added:
+        log.info("database upgraded, added columns: %s", ", ".join(added))
+    return added
+
+
 def init_db(engine: Engine | None = None, attempts: int = 30, delay: float = 2.0) -> None:
     """Create tables. Retries for a while, because a database container may still be starting."""
     engine = engine or get_engine()
     for attempt in range(1, attempts + 1):
         try:
             Base.metadata.create_all(engine)
+            migrate(engine)
             return
         except OperationalError as exc:
             if attempt == attempts:

@@ -203,3 +203,23 @@ Defaults (env): `MONTHLY_BUDGET_USD=15`, `TRIAGE_MAX_ARTICLES_PER_DAY=300`, `TRI
 2. Paid data: start free-only, or budget for one paid fundamentals API?
 3. Report channel: Telegram, email, or both.
 4. Project name (placeholder: Fanoos).
+
+---
+
+## 10. Holdings, actions, ideas and alerts (0.2)
+
+- The **database is the watchlist**. `watchlist.yaml` seeds it; assets added in the app (search via Yahoo
+  and CoinGecko) stay, and assets removed in the app are not re-added from the file. New columns are added
+  to existing databases on start (`migrate()`).
+- **Holdings**: buy price, date and quantity per asset. The fact sheet gets a `holding` item (gain since
+  buy, days held), and the view prompt (`view_v2`) returns an `action`: `hold`, `consider_adding` or
+  `consider_selling` when owned, `consider_buying` or `wait` when not. Code makes the action fit the
+  ownership state.
+- **Odds**: every view shows how often past scored calls with the same horizon, lean and confidence were
+  right. No model-made probabilities.
+- **Ideas**: owned assets excluded, `consider_buying` views ranked by confidence, plus weekly **discovery**
+  (Saturday 10:00): Haiku reads ~120 market headlines and names up to 8 assets outside the watchlist; each is
+  resolved to a real listing before it is suggested, and remembered for 60 days.
+- **Alerts**: after every tagging run, owned assets with fresh news rated impact ≥2 and negative, or impact 3,
+  get a fresh 1-week view and one Telegram message per batch of news, sent once.
+- Adding an asset queues `asset:SYM`: fetch its data, tag news, write both views.

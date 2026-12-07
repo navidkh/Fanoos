@@ -16,7 +16,7 @@ from fanoos.llm.schemas import CardOut
 from fanoos.pipeline.facts import NEWS_WINDOW_DAYS, build_fact_sheet, validate_card
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "view_v1"
+PROMPT_VERSION = "view_v2"
 MAX_TOKENS = {"week": 1200, "month": 1600}
 
 
@@ -28,7 +28,9 @@ def _has_big_news(session: Session, asset_id: int, horizon: str) -> bool:
     ) is not None
 
 
-def run_views(session: Session, settings: Settings, horizon: str, llm: LLMClient) -> dict:
+def run_views(session: Session, settings: Settings, horizon: str, llm: LLMClient,
+              only: list[str] | None = None) -> dict:
+    """Write cards for every watched asset, or only the given symbols (then always one call each, no batch)."""
     if horizon not in ("week", "month"):
         raise ValueError(horizon)
     status = llm.status()
@@ -37,7 +39,9 @@ def run_views(session: Session, settings: Settings, horizon: str, llm: LLMClient
 
     assets = list(session.scalars(select(Asset).where(Asset.active.is_(True), Asset.is_benchmark.is_(False))
                                   .order_by(Asset.symbol)))
-    if status.mode == "economy":
+    if only:
+        assets = [a for a in assets if a.symbol in set(only)]
+    elif status.mode == "economy":
         assets = [a for a in assets if _has_big_news(session, a.id, horizon)]
 
     sheets: dict[str, tuple[Asset, dict]] = {}
@@ -51,9 +55,14 @@ def run_views(session: Session, settings: Settings, horizon: str, llm: LLMClient
         items.append((cid, f"Fact sheet:\n{json.dumps(sheet, ensure_ascii=False)}", MAX_TOKENS[horizon]))
 
     model = settings.model_views
-    results = llm.run(stage=horizon, model=model, system=load_prompt(PROMPT_VERSION), items=items,
-                      schema=CardOut)
+    system = load_prompt(PROMPT_VERSION)
+    if only:
+        results = {cid: llm.json_call(stage=horizon, model=model, system=system, user=u, schema=CardOut,
+                                      max_tokens=mt) for cid, u, mt in items}
+    else:
+        results = llm.run(stage=horizon, model=model, system=system, items=items, schema=CardOut)
     made, insufficient, failed = 0, 0, 0
+    new_cards: list[Card] = []
     for cid, (asset, sheet) in sheets.items():
         card = results.get(cid)
         if card is None:
@@ -63,11 +72,14 @@ def run_views(session: Session, settings: Settings, horizon: str, llm: LLMClient
         if dropped:
             log.info("%s %s: dropped %d facts", asset.symbol, horizon, len(dropped))
         last_close = next((it["value"] for it in sheet["items"] if it["id"].endswith(":last_close")), None)
-        session.add(Card(asset_id=asset.id, horizon=horizon, lean=card.lean,
-                         confidence=card.confidence if card_status == "ok" else "low",
-                         body=body, fact_sheet=sheet, prompt_version=PROMPT_VERSION, model=model,
-                         status=card_status, price_at_call=last_close))
+        row = Card(asset_id=asset.id, horizon=horizon, lean=card.lean,
+                   confidence=card.confidence if card_status == "ok" else "low",
+                   body=body, fact_sheet=sheet, prompt_version=PROMPT_VERSION, model=model,
+                   status=card_status, price_at_call=last_close)
+        session.add(row)
+        new_cards.append(row)
         made += 1
         insufficient += card_status != "ok"
     session.commit()
-    return {"cards": made, "insufficient": insufficient, "failed": failed, "mode": status.mode}
+    return {"cards": made, "insufficient": insufficient, "failed": failed, "mode": status.mode,
+            "card_ids": [c.id for c in new_cards]}

@@ -17,6 +17,13 @@ from fanoos.db.models import Asset, Card
 
 log = logging.getLogger(__name__)
 LEAN_MARK = {"positive": "▲", "neutral": "■", "negative": "▼"}
+ACTION_WORD = {
+    "consider_buying": "Consider buying",
+    "wait": "Wait",
+    "hold": "Hold",
+    "consider_adding": "Consider adding",
+    "consider_selling": "Consider selling",
+}
 
 
 def latest_cards(session: Session, horizon: str, since_id: int = 0) -> list[tuple[Asset, Card]]:
@@ -35,10 +42,18 @@ def latest_cards(session: Session, horizon: str, since_id: int = 0) -> list[tupl
 def render_telegram(horizon: str, rows: list[tuple[Asset, Card]], public_url: str = "") -> str:
     title = "1-week" if horizon == "week" else "1-month"
     lines = [f"<b>Fanoos · {title} views</b>"]
-    for asset, card in rows:
+    def order(row):
+        a = (row[1].body or {}).get("action", "")
+        return (["consider_selling", "consider_adding", "consider_buying", "hold", "wait"].index(a)
+                if a in ACTION_WORD else 9, row[0].symbol)
+
+    for asset, card in sorted(rows, key=order):
+        b = card.body or {}
         mark = LEAN_MARK.get(card.lean, "")
-        lines.append(f"\n{mark} <b>{html.escape(asset.symbol)}</b> · {card.lean} · {card.confidence} confidence")
-        lines.append(html.escape(card.body.get("thesis", "")))
+        action = ACTION_WORD.get(b.get("action", ""), card.lean)
+        held = " (you own it)" if b.get("held") else ""
+        lines.append(f"\n{mark} <b>{html.escape(asset.symbol)}</b>{held}: {action}, {card.confidence} confidence")
+        lines.append(html.escape(b.get("action_reason") or b.get("thesis", "")))
     if public_url:
         lines.append(f'\n<a href="{html.escape(public_url)}">Open Fanoos</a>')
     lines.append("\n<i>Decision support only, not financial advice.</i>")

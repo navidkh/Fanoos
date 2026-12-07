@@ -1,6 +1,22 @@
 export type Horizon = "week" | "month";
 export type Lean = "positive" | "neutral" | "negative";
 export type Confidence = "low" | "medium" | "high";
+export type Action = "consider_buying" | "wait" | "hold" | "consider_adding" | "consider_selling";
+
+export interface HoldingInfo {
+  id: number;
+  buy_price: number | null;
+  buy_date: string | null;
+  quantity: number | null;
+  gain_pct: number | null;
+  value: number | null;
+}
+
+export interface Odds {
+  calls: number;
+  hits: number;
+  rate: number | null;
+}
 
 export interface Budget {
   spent_usd: number;
@@ -20,6 +36,10 @@ export interface TodayAsset {
   symbol: string;
   name: string;
   asset_class: "stock" | "crypto";
+  held: boolean;
+  holding: HoldingInfo | null;
+  action: Action | null;
+  action_reason: string | null;
   lean: Lean | null;
   confidence: Confidence | null;
   status: "ok" | "insufficient" | null;
@@ -52,6 +72,8 @@ export interface CardView {
   created_at: string;
   lean: Lean;
   confidence: Confidence;
+  action: Action;
+  action_reason: string;
   status: "ok" | "insufficient";
   thesis: string;
   facts: { text: string; source: FactSource }[];
@@ -69,12 +91,15 @@ export interface Score {
 
 export interface AssetDetail {
   demo: boolean;
-  asset: { symbol: string; name: string; asset_class: "stock" | "crypto"; exchange: string | null };
+  asset: { symbol: string; name: string; asset_class: "stock" | "crypto"; exchange: string | null; watched: boolean };
+  holding: HoldingInfo | null;
+  preparing: boolean;
+  odds: Odds | null;
   last_close: number | null;
   change: { ret_1w?: number | null; ret_1m?: number | null; ret_3m?: number | null };
   prices: { date: string; close: number }[];
   card: CardView | null;
-  other: { horizon: Horizon; lean: Lean; confidence: Confidence } | null;
+  other: { horizon: Horizon; lean: Lean; confidence: Confidence; action: Action } | null;
   history: { id: number; created_at: string; horizon: Horizon; lean: Lean; confidence: Confidence; score: Score | null }[];
   news: { title: string; url: string; source: string; date: string; sentiment: number; impact: number; summary: string }[];
 }
@@ -115,6 +140,26 @@ export interface StatusData {
     model_views: string;
     use_batch_api: boolean;
     api_key_set: boolean;
+    telegram_set: boolean;
     schedule: Record<string, string>;
   };
+}
+
+export interface Ideas {
+  demo: boolean;
+  horizon: Horizon;
+  picks: { symbol: string; name: string; asset_class: string; lean: Lean; confidence: Confidence; reason: string; card_date: string; odds: Odds }[];
+  suggestions: { id: number; symbol: string; name: string; asset_class: string; exchange: string | null; reason: string; url: string | null; source: string | null; created_at: string }[];
+  last_scan: string | null;
+}
+
+export interface Found {
+  symbol: string;
+  name: string;
+  asset_class: "stock" | "crypto";
+  ticker: string | null;
+  coingecko_id: string | null;
+  exchange: string | null;
+  rank: number | null;
+  watched: boolean;
 }
