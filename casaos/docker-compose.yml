@@ -12,9 +12,7 @@ services:
       # Only used inside this app's private network; change it here and in DATABASE_URL if you like.
       POSTGRES_PASSWORD: fanoos-local-db
     volumes:
-      - type: bind
-        source: /DATA/AppData/fanoos/db
-        target: /var/lib/postgresql/data
+      - /DATA/AppData/fanoos/db:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fanoos"]
       interval: 10s
@@ -43,16 +41,12 @@ services:
       TELEGRAM_BOT_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
       PUBLIC_URL: ""
+    # Plain HTTP on port 47320. For the installable app, put HTTPS in front with
+    #   tailscale serve --bg --https=443 http://127.0.0.1:47320
     ports:
-      # Bound to the server only. Publish to your tailnet: tailscale serve --bg --https=443 http://127.0.0.1:8088
-      - target: 8000
-        published: "8088"
-        host_ip: 127.0.0.1
-        protocol: tcp
+      - "47320:8000"
     volumes:
-      - type: bind
-        source: /DATA/AppData/fanoos/config
-        target: /app/config
+      - /DATA/AppData/fanoos/config:/app/config
     depends_on:
       fanoos-db:
         condition: service_healthy
@@ -78,6 +72,6 @@ x-casaos:
   title: { en_us: Fanoos }
   tagline: { en_us: News-driven views on your stock and crypto watchlist }
   description: { en_us: Reads news, fundamentals and macro data and writes sourced weekly and monthly views per asset. Decision support only, not financial advice. }
-  port_map: "8088"
+  port_map: "47320"
   scheme: http
   index: /

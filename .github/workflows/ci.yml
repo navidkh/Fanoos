@@ -37,3 +37,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t fanoos:ci .
+      - name: Smoke test the image (demo mode, then real mode against Postgres)
+        run: |
+          set -e
+          docker network create fanoos-ci
+          docker run -d --name ci-db --network fanoos-ci -e POSTGRES_DB=fanoos -e POSTGRES_USER=fanoos -e POSTGRES_PASSWORD=pw postgres:16-alpine
+          docker run -d --name ci-demo -p 18000:8000 -e DEMO_MODE=true fanoos:ci
+          for i in $(seq 1 30); do curl -fsS localhost:18000/api/health && break; sleep 2; done
+          curl -fsS localhost:18000/api/today | grep -q '"demo":true'
+          curl -fsS localhost:18000/ | grep -q '<div id="root">'
+          sleep 5
+          docker run -d --name ci-app --network fanoos-ci -p 18001:8000 -e RUN_WORKER=true \
+            -e DATABASE_URL=postgresql+psycopg://fanoos:pw@ci-db:5432/fanoos fanoos:ci
+          for i in $(seq 1 30); do curl -fsS localhost:18001/api/status && break; sleep 2; done
+          curl -fsS localhost:18001/api/status | grep -q '"demo":false'
+          docker exec ci-app sh -c 'test -f /app/config/watchlist.yaml && stat -c %u /proc/1' | grep -qx 10001
+      - name: Container logs
+        if: always()
+        run: docker logs ci-demo || true; docker logs ci-app || true

@@ -25,15 +25,16 @@ push to `main`, so CasaOS doesn't need to build anything.
 4. Publish it to your tailnet with HTTPS, which a PWA needs to install and work offline. On the server:
 
    ```bash
-   sudo tailscale serve --bg --https=443 http://127.0.0.1:8088
+   sudo tailscale serve --bg --https=443 http://127.0.0.1:47320
    ```
 
    Open `https://<server-name>.<your-tailnet>.ts.net`, then **Share → Add to Home Screen** (iPhone/iPad) or
    **Install app** (Chrome/Edge on Windows).
 5. In the app, go to **Status** and choose **Run now** on *Fetch news and prices*, then *Write 1-week views*.
 
-The app port is bound to `127.0.0.1` on purpose, so the CasaOS **Open** button won't work; use the tailnet
-address. Set a monthly spend limit in the Claude Console as well.
+CasaOS publishes the app on port 47320 over plain HTTP (its install form can't limit a port to
+`127.0.0.1`), so anyone on your home network can open it there (port 47320). Use the HTTPS tailnet address on your devices.
+Set a monthly spend limit in the Claude Console as well.
 
 ## Run it with plain Docker Compose
 
