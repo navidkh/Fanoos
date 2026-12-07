@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { DemoNote, HorizonToggle, Problem, Skeleton, useHorizon } from "../components/Common";
 import { Lantern } from "../components/Lantern";
-import { send, useApi } from "../lib/api";
+import { requestJob, send, useApi } from "../lib/api";
 import { ago, confWord, day, oddsSentence } from "../lib/format";
 import type { Found, Ideas } from "../lib/types";
 
@@ -95,6 +95,15 @@ export function IdeasScreen() {
   const { data, error, loading, reload } = useApi<Ideas>(`/api/ideas?horizon=${horizon}`);
   const navigate = useNavigate();
   const [msg, setMsg] = useState<string>();
+  const [scan, setScan] = useState<"queued">();
+  const scanNow = async () => {
+    try {
+      await requestJob("discover");
+      setScan("queued");
+    } catch (err) {
+      setMsg(`Couldn't start the scan: ${(err as Error).message}`);
+    }
+  };
 
   const act = async (id: number, action: "add" | "dismiss", symbol: string) => {
     try {
@@ -148,12 +157,19 @@ export function IdeasScreen() {
       {data && (
         <section aria-labelledby="sugg-title">
           <h2 id="sugg-title" className="section-title">
-            New from the news <span className="muted small">{data.last_scan ? `scanned ${ago(data.last_scan)}` : "scanned every Saturday"}</span>
+            New from the news <span className="muted small">{data.last_scan ? `scanned ${ago(data.last_scan)}` : "scanned every morning"}</span>
           </h2>
           {data.suggestions.length === 0 ? (
-            <p className="muted">
-              No new suggestions. Every Saturday Fanoos reads market news and suggests stocks and coins you don't watch yet.
-            </p>
+            <div className="scan-empty">
+              <p className="muted">
+                No new suggestions. Every morning Fanoos reads the market news and suggests stocks and coins you don't watch yet.
+              </p>
+              {!data.demo && (
+                <button type="button" className="button" onClick={scanNow} disabled={scan === "queued"}>
+                  {scan === "queued" ? "Scanning, check back in a few minutes" : "Scan now"}
+                </button>
+              )}
+            </div>
           ) : (
             <ul className="found">
               {data.suggestions.map((s) => (

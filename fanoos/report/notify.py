@@ -60,16 +60,36 @@ def render_telegram(horizon: str, rows: list[tuple[Asset, Card]], public_url: st
     return "\n".join(lines)
 
 
-def send_telegram(settings: Settings, text: str, client: httpx.Client | None = None) -> bool:
-    if not (settings.telegram_bot_token and settings.telegram_chat_id):
+class TelegramError(RuntimeError):
+    """Telegram refused the message; the text is Telegram's own explanation."""
+
+
+def telegram_call(token: str, method: str, payload: dict, client: httpx.Client | None = None) -> dict:
+    own = client is None
+    client = client or httpx.Client(timeout=30)
+    try:
+        resp = client.post(f"https://api.telegram.org/bot{token}/{method}", json=payload)
+    finally:
+        if own:
+            client.close()
+    try:
+        data = resp.json()
+    except ValueError:
+        resp.raise_for_status()
+        raise
+    if not data.get("ok"):
+        raise TelegramError(data.get("description") or f"HTTP {resp.status_code}")
+    return data
+
+
+def send_telegram(settings: Settings, text: str, client: httpx.Client | None = None,
+                  chat_id: str | int | None = None) -> bool:
+    chat = chat_id or settings.telegram_chat_id
+    if not (settings.telegram_bot_token and chat):
         return False
-    client = client or httpx.Client(timeout=20)
-    resp = client.post(
-        f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
-        json={"chat_id": settings.telegram_chat_id, "text": text[:4000], "parse_mode": "HTML",
-              "disable_web_page_preview": True},
-    )
-    resp.raise_for_status()
+    telegram_call(settings.telegram_bot_token, "sendMessage",
+                  {"chat_id": chat, "text": text[:4000], "parse_mode": "HTML", "disable_web_page_preview": True},
+                  client)
     return True
 
 

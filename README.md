@@ -54,10 +54,12 @@ docker compose up -d --build                             # builds the image from
 ## Telegram alerts
 
 1. In Telegram, open **@BotFather**, send `/newbot`, pick a name. It replies with a **token**.
-2. Send any message to your new bot, then open
-   `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy `"chat":{"id": ...}`.
-3. In CasaOS, open Fanoos **Settings**, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, and set `PUBLIC_URL`
-   to your Fanoos address so alerts link to the app. Save.
+2. In CasaOS, open the Fanoos settings, set `TELEGRAM_BOT_TOKEN`, and save.
+3. Send `/start` to your new bot. Fanoos replies with your **chat ID**. Put it in `TELEGRAM_CHAT_ID`, set
+   `PUBLIC_URL` to your Fanoos address so alerts link to the app, and save.
+4. Send `/start` again (it says *connected*), or use **Send test message** on the Status screen.
+
+Use a bot made only for Fanoos: a bot token can only be read by one app at a time.
 
 You then get the weekly and monthly views, and an alert (with a fresh 1-week view) when news rated
 important and negative, or top impact, hits an asset you own.

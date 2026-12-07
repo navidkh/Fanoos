@@ -142,6 +142,11 @@ def configure(scheduler: BaseScheduler) -> BaseScheduler:
     _add(scheduler, "discover", sched.discover_cron, tz, lambda: execute("discover"))
     _add(scheduler, "scoring", sched.scoring_cron, tz, lambda: execute("scoring"))
     scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
+    if get_settings().telegram_bot_token:
+        from fanoos.report.telegram_bot import poll_once
+
+        scheduler.add_job(lambda: poll_once(get_settings()), "interval", seconds=20, id="telegram",
+                          max_instances=1, coalesce=True)
     return scheduler
 
 

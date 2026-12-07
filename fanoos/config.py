@@ -89,7 +89,7 @@ class Schedule(BaseModel):
     triage_cron: str = "35 */2 * * *"
     weekly_cron: str = "0 18 * * SUN"
     monthly_cron: str = "0 8 1 * *"
-    discover_cron: str = "0 10 * * SAT"
+    discover_cron: str = "30 7 * * *"  # every morning; a scan costs about $0.001
     scoring_cron: str = "0 7 * * *"
 
 
