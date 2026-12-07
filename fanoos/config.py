@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     watchlist_path: Path = Path("config/watchlist.yaml")
     web_dist: Path = Path("web/dist")
     demo_mode: bool = False
+    run_worker: bool = False  # run scheduled jobs inside the API process (single-container setup)
     timezone: str = "Europe/Stockholm"
 
     # Claude API
@@ -104,13 +105,15 @@ def get_settings() -> Settings:
     return Settings()
 
 
+EXAMPLE_PATHS = (Path("config/watchlist.example.yaml"), Path("/app/defaults/watchlist.example.yaml"))
+
+
 def load_watchlist(path: Path | None = None) -> Watchlist:
     p = path or get_settings().watchlist_path
     if not p.exists():
-        example = Path("config/watchlist.example.yaml")
-        if example.exists():
-            p = example
-        else:
+        example = next((e for e in EXAMPLE_PATHS if e.exists()), None)
+        if example is None:
             return Watchlist(assets=[])
+        p = example
     with p.open(encoding="utf-8") as fh:
         return Watchlist.model_validate(yaml.safe_load(fh) or {})

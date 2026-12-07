@@ -1,6 +1,6 @@
 """Worker: scheduled jobs plus manual run requests made from the app.
 
-Run the scheduler:   python -m fanoos.jobs
+Run the scheduler:   python -m fanoos.jobs   (or RUN_WORKER=true inside the API process)
 Run one job now:     python -m fanoos.jobs run ingest|triage|week|month|scoring
 """
 
@@ -12,6 +12,8 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.base import BaseScheduler
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func, select
@@ -96,9 +98,30 @@ def poll_requests() -> None:
         execute(name, run_id)
 
 
-def _add(scheduler: BlockingScheduler, name: str, cron: str, tz: str, fn: Callable[[], None]) -> None:
+def _add(scheduler: BaseScheduler, name: str, cron: str, tz: str, fn: Callable[[], None]) -> None:
     scheduler.add_job(fn, CronTrigger.from_crontab(cron, timezone=tz), id=name, max_instances=1,
                       coalesce=True, misfire_grace_time=3600)
+
+
+def configure(scheduler: BaseScheduler) -> BaseScheduler:
+    """Add every scheduled job, plus polling for 'Run now' requests from the app."""
+    tz = get_settings().timezone
+    sched = load_watchlist().schedule
+    _add(scheduler, "ingest", sched.ingest_cron, tz, lambda: execute("ingest"))
+    _add(scheduler, "triage", sched.triage_cron, tz, lambda: execute("triage"))
+    _add(scheduler, "week", sched.weekly_cron, tz, lambda: execute("week"))
+    _add(scheduler, "month", sched.monthly_cron, tz, lambda: execute("month"))
+    _add(scheduler, "scoring", sched.scoring_cron, tz, lambda: execute("scoring"))
+    scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
+    return scheduler
+
+
+def start_background() -> BackgroundScheduler:
+    """Run the worker inside the API process (one-container setup, e.g. CasaOS)."""
+    scheduler = configure(BackgroundScheduler(timezone=get_settings().timezone))
+    scheduler.start()
+    log.info("background worker started, timezone %s", get_settings().timezone)
+    return scheduler
 
 
 def main(argv: list[str]) -> None:
@@ -110,14 +133,7 @@ def main(argv: list[str]) -> None:
             sys.exit(f"unknown job; choose from {', '.join(JOB_NAMES)}")
         execute(argv[1])
         return
-    sched = load_watchlist().schedule
-    scheduler = BlockingScheduler(timezone=settings.timezone)
-    _add(scheduler, "ingest", sched.ingest_cron, settings.timezone, lambda: execute("ingest"))
-    _add(scheduler, "triage", sched.triage_cron, settings.timezone, lambda: execute("triage"))
-    _add(scheduler, "week", sched.weekly_cron, settings.timezone, lambda: execute("week"))
-    _add(scheduler, "month", sched.monthly_cron, settings.timezone, lambda: execute("month"))
-    _add(scheduler, "scoring", sched.scoring_cron, settings.timezone, lambda: execute("scoring"))
-    scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
+    scheduler = configure(BlockingScheduler(timezone=settings.timezone))
     log.info("worker started, timezone %s", settings.timezone)
     scheduler.start()
 

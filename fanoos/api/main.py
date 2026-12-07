@@ -26,9 +26,17 @@ Horizon = Literal["week", "month"]
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if not get_settings().demo_mode:
+    settings = get_settings()
+    scheduler = None
+    if not settings.demo_mode:
         init_db()
+        if settings.run_worker:
+            from fanoos.jobs import start_background
+
+            scheduler = start_background()
     yield
+    if scheduler is not None:
+        scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="Fanoos", version=__version__, lifespan=lifespan, docs_url="/api/docs",

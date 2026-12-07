@@ -1,4 +1,5 @@
-# Fanoos on CasaOS: docker compose up -d --build
+# Fanoos, built from source: docker compose up -d --build
+# For CasaOS use casaos/docker-compose.yml instead (ready-made image, no build).
 services:
   db:
     image: postgres:16-alpine
@@ -14,16 +15,17 @@ services:
       interval: 10s
       retries: 5
 
-  api:
+  fanoos:
     build: .
-    image: fanoos:latest
+    image: fanoos:local
     restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://fanoos:${POSTGRES_PASSWORD}@db:5432/fanoos
+      RUN_WORKER: "true"
       TZ: Europe/Stockholm
     volumes:
-      - ./config:/app/config:ro
+      - ./config:/app/config
     # Only reachable from the server itself; publish it to your tailnet with
     #   tailscale serve --bg --https=443 http://127.0.0.1:8088
     ports:
@@ -31,24 +33,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-
-  worker:
-    image: fanoos:latest
-    command: ["python", "-m", "fanoos.jobs"]
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://fanoos:${POSTGRES_PASSWORD}@db:5432/fanoos
-      TZ: Europe/Stockholm
-    volumes:
-      - ./config:/app/config:ro
-    healthcheck:
-      disable: true
-    depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_started
 
 volumes:
   db-data:

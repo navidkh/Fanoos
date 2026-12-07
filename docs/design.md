@@ -28,7 +28,7 @@ watchlist and produces sourced **weekly** and **monthly** views per asset. It ne
 | Container | Tech | Responsibility |
 | --- | --- | --- |
 | `db` | PostgreSQL 16 | All state: articles, prices, metrics, cards, call log, token usage |
-| `worker` | Python 3.12, APScheduler | Runs scheduled jobs: ingest, triage, views, scoring |
+| `worker` | Python 3.12, APScheduler | Scheduled jobs: ingest, triage, views, scoring. Runs inside the `fanoos` app container (`RUN_WORKER=true`) or as its own process (`python -m fanoos.jobs`) |
 | `api` | Python 3.12, FastAPI | JSON API + serves the PWA front end; reachable only over Tailscale |
 | `notifier` | part of `worker` (v1) | Sends reports to Telegram bot and/or email |
 
