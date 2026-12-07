@@ -17,9 +17,9 @@ COPY fanoos/ fanoos/
 RUN pip install .
 COPY config/watchlist.example.yaml /app/defaults/watchlist.example.yaml
 COPY --from=web /web/dist web/dist
-COPY docker/entrypoint.sh /usr/local/bin/fanoos-entrypoint
+COPY docker/entrypoint.py /usr/local/bin/fanoos-entrypoint.py
 RUN useradd --system --uid 10001 --user-group fanoos && mkdir -p /app/config
 EXPOSE 8000
-ENTRYPOINT ["fanoos-entrypoint"]
-HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
+ENTRYPOINT ["python", "/usr/local/bin/fanoos-entrypoint.py"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
 CMD ["uvicorn", "fanoos.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
