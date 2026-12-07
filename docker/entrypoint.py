@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("FANOOS_CONFIG_DIR", "/app/config"))
+DATA = Path(os.environ.get("FANOOS_DATA_DIR", "/app/data"))
 DEFAULTS = Path(os.environ.get("FANOOS_DEFAULTS_DIR", "/app/defaults"))
 USER = os.environ.get("FANOOS_USER", "fanoos")
 
@@ -28,6 +29,17 @@ def seed() -> None:
             f.chmod(f.stat().st_mode | 0o444)
     except OSError as exc:  # read-only mount etc.: run with whatever is there
         print(f"fanoos: could not seed {CONFIG}: {exc}", flush=True)
+
+
+def own_data_dir() -> None:
+    """The SQLite file lives here and must be writable by the fanoos user."""
+    try:
+        pw = pwd.getpwnam(USER)
+        DATA.mkdir(parents=True, exist_ok=True)
+        for p in [DATA, *DATA.iterdir()]:
+            os.chown(p, pw.pw_uid, pw.pw_gid)
+    except (KeyError, OSError) as exc:
+        print(f"fanoos: could not prepare {DATA}: {exc}", flush=True)
 
 
 def drop_privileges() -> None:
@@ -50,6 +62,7 @@ def main() -> None:
         sys.exit("fanoos: no command given")
     if os.getuid() == 0:
         seed()
+        own_data_dir()
     drop_privileges()
     os.execvp(args[0], args)
 

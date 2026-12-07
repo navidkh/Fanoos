@@ -8,7 +8,7 @@ It never places trades. Decision support for your own research, not financial ad
 
 - Installable PWA for iPhone, iPad and Windows, works offline with the last views
 - Claude Haiku tags the news, Claude Sonnet writes the views; spend is capped per month
-- Two containers (Postgres, and the app with its built-in scheduler) on a home server such as CasaOS
+- One container with a built-in scheduler and a SQLite database (Postgres optional) on a home server such as CasaOS
 
 Design: [docs/design.md](docs/design.md)
 
@@ -21,7 +21,7 @@ doesn't need to build anything. To update, change the app's **Tag** in CasaOS to
 1. In CasaOS, open **App Store**, choose **Custom Install** (the + icon), then **Import**, and paste
    [`casaos/docker-compose.yml`](casaos/docker-compose.yml).
 2. In the form, set `ANTHROPIC_API_KEY` on the *fanoos* container (and `MONTHLY_BUDGET_USD` if not 15). Install.
-3. Edit `/DATA/AppData/fanoos/config/watchlist.yaml` (CasaOS **Files** app) to list your assets, then restart
+3. Data is kept in `/DATA/AppData/fanoos/data` (one SQLite file). Edit `/DATA/AppData/fanoos/config/watchlist.yaml` (CasaOS **Files** app) to list your assets, then restart
    the app. On first start it is filled with the example watchlist.
 4. Publish it to your tailnet with HTTPS, which a PWA needs to install and work offline. On the server:
 

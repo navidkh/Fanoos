@@ -1,33 +1,12 @@
-# Fanoos for CasaOS: App Store > Custom Install > Import, paste this file.
-# Before installing, set ANTHROPIC_API_KEY below (or later in the app's settings in CasaOS).
+# Fanoos for CasaOS: App Store > Custom Install > Import, paste this file, set ANTHROPIC_API_KEY, Install.
+# One container. Data (SQLite) in /DATA/AppData/fanoos/data, watchlist in /DATA/AppData/fanoos/config.
 name: fanoos
 services:
-  fanoos-db:
-    image: postgres:16-alpine
-    container_name: fanoos-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: fanoos
-      POSTGRES_USER: fanoos
-      # Only used inside this app's private network; change it here and in DATABASE_URL if you like.
-      POSTGRES_PASSWORD: fanoos-local-db
-    volumes:
-      - /DATA/AppData/fanoos/db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fanoos"]
-      interval: 10s
-      retries: 5
-    x-casaos:
-      volumes:
-        - container: /var/lib/postgresql/data
-          description: { en_us: Database files }
-
   fanoos:
-    image: ghcr.io/navidkh/fanoos:latest
+    image: ghcr.io/navidkh/fanoos:0.1.1
     container_name: fanoos
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://fanoos:fanoos-local-db@fanoos-db:5432/fanoos
       RUN_WORKER: "true"
       TZ: Europe/Stockholm
       DEMO_MODE: "false"
@@ -47,20 +26,7 @@ services:
       - "47320:8000"
     volumes:
       - /DATA/AppData/fanoos/config:/app/config
-    depends_on:
-      fanoos-db:
-        condition: service_healthy
-    x-casaos:
-      envs:
-        - container: ANTHROPIC_API_KEY
-          description: { en_us: Claude API key from platform.claude.com }
-        - container: MONTHLY_BUDGET_USD
-          description: { en_us: Monthly Claude spend cap in USD }
-        - container: DEMO_MODE
-          description: { en_us: true shows sample data only }
-      volumes:
-        - container: /app/config
-          description: { en_us: watchlist.yaml lives here }
+      - /DATA/AppData/fanoos/data:/app/data
 
 x-casaos:
   main: fanoos
