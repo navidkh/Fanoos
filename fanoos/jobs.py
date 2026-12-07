@@ -1,0 +1,126 @@
+"""Worker: scheduled jobs plus manual run requests made from the app.
+
+Run the scheduler:   python -m fanoos.jobs
+Run one job now:     python -m fanoos.jobs run ingest|triage|week|month|scoring
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.triggers.cron import CronTrigger
+from sqlalchemy import func, select
+
+from fanoos.config import get_settings, load_watchlist
+from fanoos.db import init_db, session_scope
+from fanoos.db.models import Card, JobRun
+from fanoos.llm.client import BudgetExceeded, LLMClient
+from fanoos.pipeline.ingest import run_ingest
+from fanoos.pipeline.scoring import run_scoring
+from fanoos.pipeline.triage import run_triage
+from fanoos.pipeline.views import run_views
+from fanoos.report.notify import notify
+from fanoos.sources.http import make_client
+
+log = logging.getLogger("fanoos.jobs")
+JOB_NAMES = ("ingest", "triage", "week", "month", "scoring")
+_lock = threading.Lock()  # one job at a time keeps DB and API usage simple
+
+
+def _job(name: str) -> dict:
+    settings = get_settings()
+    wl = load_watchlist()
+    with session_scope() as s:
+        if name == "ingest":
+            with make_client() as client:
+                return run_ingest(s, settings, wl, client)
+        if name == "scoring":
+            return run_scoring(s)
+        if not settings.anthropic_api_key:
+            return {"skipped": "ANTHROPIC_API_KEY not set"}
+        llm = LLMClient(s, settings)
+        if name == "triage":
+            return run_triage(s, settings, wl, llm)
+        if name in ("week", "month"):
+            before = s.scalar(select(func.coalesce(func.max(Card.id), 0))) or 0
+            # Fresh news first, so the view sees it.
+            with make_client() as client:
+                run_ingest(s, settings, wl, client)
+            run_triage(s, settings, wl, llm)
+            result = run_views(s, settings, name, llm)
+            result["notify"] = notify(s, settings, name, since_id=before)
+            return result
+    raise ValueError(f"unknown job {name}")
+
+
+def execute(name: str, run_id: int | None = None) -> None:
+    with _lock:
+        with session_scope() as s:
+            run = s.get(JobRun, run_id) if run_id else None
+            if run is None:
+                run = JobRun(name=name, status="running")
+                s.add(run)
+            run.status, run.started_at = "running", datetime.now(UTC)
+            s.flush()
+            run_id = run.id
+        status, message = "ok", ""
+        try:
+            result = _job(name)
+            message = str(result)[:2000]
+            if isinstance(result, dict) and "skipped" in result:
+                status = "skipped"
+        except BudgetExceeded as exc:
+            status, message = "skipped", str(exc)
+        except Exception as exc:
+            log.exception("job %s failed", name)
+            status, message = "error", f"{exc.__class__.__name__}: {exc}"[:2000]
+        with session_scope() as s:
+            run = s.get(JobRun, run_id)
+            run.status, run.message, run.finished_at = status, message, datetime.now(UTC)
+        log.info("job %s %s %s", name, status, message[:200])
+
+
+def poll_requests() -> None:
+    """Pick up 'Run now' requests made in the app."""
+    with session_scope() as s:
+        stale = datetime.now(UTC) - timedelta(hours=6)
+        reqs = list(s.scalars(select(JobRun).where(JobRun.status == "requested", JobRun.requested_at >= stale)
+                              .order_by(JobRun.id)))
+        ids = [(r.id, r.name) for r in reqs]
+    for run_id, name in ids:
+        execute(name, run_id)
+
+
+def _add(scheduler: BlockingScheduler, name: str, cron: str, tz: str, fn: Callable[[], None]) -> None:
+    scheduler.add_job(fn, CronTrigger.from_crontab(cron, timezone=tz), id=name, max_instances=1,
+                      coalesce=True, misfire_grace_time=3600)
+
+
+def main(argv: list[str]) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = get_settings()
+    init_db()
+    if len(argv) >= 2 and argv[0] == "run":
+        if argv[1] not in JOB_NAMES:
+            sys.exit(f"unknown job; choose from {', '.join(JOB_NAMES)}")
+        execute(argv[1])
+        return
+    sched = load_watchlist().schedule
+    scheduler = BlockingScheduler(timezone=settings.timezone)
+    _add(scheduler, "ingest", sched.ingest_cron, settings.timezone, lambda: execute("ingest"))
+    _add(scheduler, "triage", sched.triage_cron, settings.timezone, lambda: execute("triage"))
+    _add(scheduler, "week", sched.weekly_cron, settings.timezone, lambda: execute("week"))
+    _add(scheduler, "month", sched.monthly_cron, settings.timezone, lambda: execute("month"))
+    _add(scheduler, "scoring", sched.scoring_cron, settings.timezone, lambda: execute("scoring"))
+    scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
+    log.info("worker started, timezone %s", settings.timezone)
+    scheduler.start()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fanoos
+      POSTGRES_USER: fanoos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fanoos"]
+      interval: 10s
+      retries: 5
+
+  worker:
+    build: .
+    command: python -m fanoos.jobs
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://fanoos:${POSTGRES_PASSWORD}@db:5432/fanoos
+      TZ: Europe/Stockholm
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    command: uvicorn fanoos.api.main:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://fanoos:${POSTGRES_PASSWORD}@db:5432/fanoos
+      TZ: Europe/Stockholm
+    # Bind to the Tailscale IP only; never 0.0.0.0 on the host.
+    ports:
+      - "${TAILSCALE_IP}:8088:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

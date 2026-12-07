@@ -1,0 +1,95 @@
+"""Render the latest cards into a short report and send it to Telegram and/or email."""
+
+from __future__ import annotations
+
+import html
+import logging
+import smtplib
+from email.message import EmailMessage
+from urllib.parse import unquote, urlsplit
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from fanoos.config import Settings
+from fanoos.db.models import Asset, Card
+
+log = logging.getLogger(__name__)
+LEAN_MARK = {"positive": "▲", "neutral": "■", "negative": "▼"}
+
+
+def latest_cards(session: Session, horizon: str, since_id: int = 0) -> list[tuple[Asset, Card]]:
+    rows = session.execute(
+        select(Asset, Card).join(Card, Card.asset_id == Asset.id)
+        .where(Card.horizon == horizon, Card.id > since_id).order_by(Card.id.desc())
+    ).all()
+    seen, out = set(), []
+    for asset, card in rows:
+        if asset.id not in seen:
+            seen.add(asset.id)
+            out.append((asset, card))
+    return sorted(out, key=lambda r: r[0].symbol)
+
+
+def render_telegram(horizon: str, rows: list[tuple[Asset, Card]], public_url: str = "") -> str:
+    title = "1-week" if horizon == "week" else "1-month"
+    lines = [f"<b>Fanoos · {title} views</b>"]
+    for asset, card in rows:
+        mark = LEAN_MARK.get(card.lean, "")
+        lines.append(f"\n{mark} <b>{html.escape(asset.symbol)}</b> · {card.lean} · {card.confidence} confidence")
+        lines.append(html.escape(card.body.get("thesis", "")))
+    if public_url:
+        lines.append(f'\n<a href="{html.escape(public_url)}">Open Fanoos</a>')
+    lines.append("\n<i>Decision support only, not financial advice.</i>")
+    return "\n".join(lines)
+
+
+def send_telegram(settings: Settings, text: str, client: httpx.Client | None = None) -> bool:
+    if not (settings.telegram_bot_token and settings.telegram_chat_id):
+        return False
+    client = client or httpx.Client(timeout=20)
+    resp = client.post(
+        f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
+        json={"chat_id": settings.telegram_chat_id, "text": text[:4000], "parse_mode": "HTML",
+              "disable_web_page_preview": True},
+    )
+    resp.raise_for_status()
+    return True
+
+
+def send_email(settings: Settings, subject: str, text: str) -> bool:
+    if not (settings.smtp_url and settings.report_email_to):
+        return False
+    u = urlsplit(settings.smtp_url)
+    msg = EmailMessage()
+    msg["Subject"], msg["To"] = subject, settings.report_email_to
+    msg["From"] = unquote(u.username or "fanoos")
+    msg.set_content(text)
+    port = u.port or (465 if u.scheme == "smtps" else 587)
+    smtp_cls = smtplib.SMTP_SSL if u.scheme == "smtps" else smtplib.SMTP
+    with smtp_cls(u.hostname, port, timeout=30) as s:
+        if u.scheme == "smtp+starttls":
+            s.starttls()
+        if u.username:
+            s.login(unquote(u.username), unquote(u.password or ""))
+        s.send_message(msg)
+    return True
+
+
+def notify(session: Session, settings: Settings, horizon: str, since_id: int = 0) -> dict:
+    rows = latest_cards(session, horizon, since_id)
+    if not rows:
+        return {"sent": False, "reason": "no cards"}
+    text = render_telegram(horizon, rows, settings.public_url)
+    sent = {}
+    for name, fn in (("telegram", lambda: send_telegram(settings, text)),
+                     ("email", lambda: send_email(settings, f"Fanoos {horizon} views",
+                                                  html.unescape(text.replace("<b>", "").replace("</b>", "")
+                                                                .replace("<i>", "").replace("</i>", ""))))):
+        try:
+            sent[name] = fn()
+        except Exception as exc:
+            log.warning("notify %s failed: %s", name, exc)
+            sent[name] = False
+    return sent

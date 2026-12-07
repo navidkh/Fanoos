@@ -1,18 +1,39 @@
-# Starting watchlist — example only, replace with your own picks.
+# Copy to config/watchlist.yaml and edit. The assets below are layout examples, not recommendations.
+#
+# ticker:        Yahoo-style price ticker (Stockholm stocks end in .ST)
+# coingecko_id:  CoinGecko coin id, for crypto prices
+# defillama:     optional DefiLlama protocol slug, adds TVL as a crypto "fundamental"
+# benchmark:     symbol of a benchmark below (or another asset), or USD for none
+# news_query:    optional override for the news search
+
 assets:
-  - {symbol: ASML,    name: ASML Holding,  asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [ASML]}
-  - {symbol: VOLV-B,  name: Volvo B,       asset_class: stock,  exchange: XSTO,   benchmark: OMXS30, aliases: [Volvo, AB Volvo]}
-  - {symbol: ERIC-B,  name: Ericsson B,    asset_class: stock,  exchange: XSTO,   benchmark: OMXS30, aliases: [Ericsson]}
-  - {symbol: NVDA,    name: NVIDIA,        asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [Nvidia]}
-  - {symbol: MSFT,    name: Microsoft,     asset_class: stock,  exchange: NASDAQ, benchmark: SPX,    aliases: [Microsoft]}
-  - {symbol: BTC,     name: Bitcoin,       asset_class: crypto, benchmark: USD, aliases: [Bitcoin]}
-  - {symbol: ETH,     name: Ethereum,      asset_class: crypto, benchmark: BTC, aliases: [Ethereum, Ether]}
-  - {symbol: SOL,     name: Solana,        asset_class: crypto, benchmark: BTC, aliases: [Solana]}
-  - {symbol: LINK,    name: Chainlink,     asset_class: crypto, benchmark: BTC, aliases: [Chainlink]}
-  - {symbol: ADA,     name: Cardano,       asset_class: crypto, benchmark: BTC, aliases: [Cardano]}
+  - {symbol: ASML,   name: ASML Holding, asset_class: stock,  ticker: ASML,      exchange: NASDAQ, benchmark: SPX,    aliases: [ASML]}
+  - {symbol: NVDA,   name: NVIDIA,       asset_class: stock,  ticker: NVDA,      exchange: NASDAQ, benchmark: SPX,    aliases: [Nvidia]}
+  - {symbol: MSFT,   name: Microsoft,    asset_class: stock,  ticker: MSFT,      exchange: NASDAQ, benchmark: SPX,    aliases: [Microsoft]}
+  - {symbol: VOLV-B, name: Volvo B,      asset_class: stock,  ticker: VOLV-B.ST, exchange: XSTO,   benchmark: OMXS30, aliases: [Volvo, AB Volvo], news_query: '"AB Volvo"'}
+  - {symbol: ERIC-B, name: Ericsson B,   asset_class: stock,  ticker: ERIC-B.ST, exchange: XSTO,   benchmark: OMXS30, aliases: [Ericsson]}
+  - {symbol: BTC,    name: Bitcoin,      asset_class: crypto, coingecko_id: bitcoin,  benchmark: USD, aliases: [Bitcoin]}
+  - {symbol: ETH,    name: Ethereum,     asset_class: crypto, coingecko_id: ethereum, benchmark: BTC, aliases: [Ethereum, Ether]}
+  - {symbol: SOL,    name: Solana,       asset_class: crypto, coingecko_id: solana,   benchmark: BTC, aliases: [Solana]}
+  - {symbol: LINK,   name: Chainlink,    asset_class: crypto, coingecko_id: chainlink, benchmark: BTC, aliases: [Chainlink]}
+  - {symbol: ADA,    name: Cardano,      asset_class: crypto, coingecko_id: cardano,  benchmark: BTC, aliases: [Cardano]}
+
+benchmarks:
+  - {symbol: SPX,    name: S&P 500, ticker: "^GSPC"}
+  - {symbol: OMXS30, name: OMX Stockholm 30, ticker: "^OMX"}
+
+# Extra RSS feeds for general market and macro news (optional).
+feeds: []
+
+# Dates the free APIs don't cover well, e.g. central bank meetings. Copy them from the
+# official calendars (Federal Reserve, ECB, Riksbank). With FRED_API_KEY set, US CPI, jobs,
+# GDP and retail sales dates are added automatically.
+events: []
+#  - {date: 2027-01-27, name: Fed rate decision, region: US, importance: 3}
 
 schedule:
-  ingest_cron: "0 */2 * * *"
+  ingest_cron: "15 */2 * * *"
+  triage_cron: "35 */2 * * *"
   weekly_cron: "0 18 * * SUN"
   monthly_cron: "0 8 1 * *"
   scoring_cron: "0 7 * * *"
