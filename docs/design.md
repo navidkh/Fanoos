@@ -217,8 +217,8 @@ Defaults (env): `MONTHLY_BUDGET_USD=15`, `TRIAGE_MAX_ARTICLES_PER_DAY=300`, `TRI
   ownership state.
 - **Odds**: every view shows how often past scored calls with the same horizon, lean and confidence were
   right. No model-made probabilities.
-- **Ideas**: owned assets excluded, `consider_buying` views ranked by confidence, plus weekly **discovery**
-  (Saturday 10:00): Haiku reads ~120 market headlines and names up to 8 assets outside the watchlist; each is
+- **Ideas**: owned assets excluded, `consider_buying` views ranked by confidence, plus daily **discovery**
+  (07:30, about $0.001 a run): Haiku reads ~120 market headlines and names up to 8 assets outside the watchlist; each is
   resolved to a real listing before it is suggested, and remembered for 60 days.
 - **Alerts**: after every tagging run, owned assets with fresh news rated impact ≥2 and negative, or impact 3,
   get a fresh 1-week view and one Telegram message per batch of news, sent once.

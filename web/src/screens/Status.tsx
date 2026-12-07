@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { DemoNote, Problem, Skeleton } from "../components/Common";
-import { requestJob, useApi } from "../lib/api";
+import { requestJob, send, useApi } from "../lib/api";
 import { ago, tokens, usd } from "../lib/format";
 import type { StatusData } from "../lib/types";
 
@@ -69,6 +69,17 @@ export function StatusScreen() {
       reload();
     } catch (e) {
       setQueued((q) => ({ ...q, [name]: `Couldn't queue: ${(e as Error).message}` }));
+    }
+  };
+
+  const [tg, setTg] = useState<{ ok: boolean; text: string }>();
+  const testTelegram = async () => {
+    setTg({ ok: true, text: "Sending…" });
+    try {
+      await send("POST", "/api/telegram/test");
+      setTg({ ok: true, text: "Sent. Check Telegram." });
+    } catch (e) {
+      setTg({ ok: false, text: (e as Error).message });
     }
   };
 
@@ -180,9 +191,17 @@ export function StatusScreen() {
             <h2 id="tg-title" className="section-title">Telegram alerts</h2>
             <p className="muted">
               {data.config.telegram_set
-                ? "On. You get the weekly and monthly views, and an alert when important bad news hits something you own."
-                : "Off. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the app's settings in CasaOS to get alerts."}
+                ? "You get the weekly and monthly views, and an alert when important bad news hits something you own."
+                : "Off. Set TELEGRAM_BOT_TOKEN in the Fanoos settings in CasaOS, then send /start to your bot: it replies with the number for TELEGRAM_CHAT_ID."}
             </p>
+            {!data.demo && (
+              <div className="tg-test">
+                <button type="button" className="button" onClick={testTelegram}>
+                  Send test message
+                </button>
+                {tg && <p className={`small ${tg.ok ? "" : "warn"}`} role="status">{tg.text}</p>}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="install-title">

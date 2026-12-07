@@ -24,6 +24,7 @@ from fanoos.db.session import get_sessionmaker
 from fanoos.jobs import ASSET_JOB, JOB_NAMES
 from fanoos.pipeline.facts import open_holding
 from fanoos.pipeline.watchlist import AssetHeld, add_asset, remove_asset
+from fanoos.report.notify import TelegramError, send_telegram
 from fanoos.sources.http import make_client
 from fanoos.sources.search import Found, search_all
 
@@ -245,6 +246,29 @@ def act_on_suggestion(sid: int, action: Literal["add", "dismiss"], settings: Set
     _queue(s, f"{ASSET_JOB}{row.symbol}")
     s.commit()
     return {"symbol": row.symbol}
+
+
+@app.post("/api/telegram/test")
+def telegram_test(settings: Settings = Depends(settings_dep)) -> dict:
+    """Send a test message and report Telegram's own answer, so setup problems are visible."""
+    _no_demo(settings)
+    if not settings.telegram_bot_token:
+        raise HTTPException(400, "TELEGRAM_BOT_TOKEN is empty. Add it in the Fanoos settings in CasaOS.")
+    if not settings.telegram_chat_id:
+        raise HTTPException(400, "TELEGRAM_CHAT_ID is empty. Send /start to your bot; it replies with the number.")
+    try:
+        send_telegram(settings, "<b>Fanoos test message.</b>\nAlerts and views will arrive in this chat.")
+    except TelegramError as exc:
+        hint = ""
+        if "chat not found" in str(exc).lower():
+            hint = (" The chat ID is wrong, or you haven't messaged the bot yet. Send /start to your bot;"
+                    " it replies with the right number.")
+        elif "unauthorized" in str(exc).lower():
+            hint = " The bot token is wrong. Copy it again from @BotFather."
+        raise HTTPException(400, f"Telegram says: {exc}.{hint}") from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Couldn't reach Telegram: {exc.__class__.__name__}") from exc
+    return {"sent": True}
 
 
 # ---- PWA --------------------------------------------------------------------------------------------

@@ -36,4 +36,5 @@ schedule:
   triage_cron: "35 */2 * * *"
   weekly_cron: "0 18 * * SUN"
   monthly_cron: "0 8 1 * *"
+  discover_cron: "30 7 * * *"
   scoring_cron: "0 7 * * *"
