@@ -52,6 +52,15 @@ jobs:
           for i in $(seq 1 30); do curl -fsS localhost:18001/api/status && break; sleep 2; done
           curl -fsS localhost:18001/api/status | grep -q '"demo":false'
           docker exec ci-app sh -c 'test -f /app/config/watchlist.yaml && stat -c %u /proc/1' | grep -qx 10001
+          # CasaOS-style: one container, SQLite in a root-owned host folder, default bridge network
+          sudo mkdir -p /tmp/fanoos/config /tmp/fanoos/data
+          docker run -d --name ci-sqlite -p 18002:8000 -e RUN_WORKER=true \
+            -v /tmp/fanoos/config:/app/config -v /tmp/fanoos/data:/app/data fanoos:ci
+          for i in $(seq 1 30); do curl -fsS localhost:18002/api/status && break; sleep 2; done
+          curl -fsS -X POST localhost:18002/api/jobs/scoring | grep -q '"queued":true'
+          test -f /tmp/fanoos/data/fanoos.db
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' ci-sqlite)" = healthy ] && break; sleep 5; done
+          docker inspect -f '{{.State.Health.Status}}' ci-sqlite | grep -qx healthy
       - name: Container logs
         if: always()
-        run: docker logs ci-demo || true; docker logs ci-app || true
+        run: docker logs ci-demo || true; docker logs ci-app || true; docker logs ci-sqlite || true

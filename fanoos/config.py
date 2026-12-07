@@ -15,7 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "sqlite:///./fanoos.db"
+    database_url: str = "sqlite:///./data/fanoos.db"
     watchlist_path: Path = Path("config/watchlist.yaml")
     web_dist: Path = Path("web/dist")
     demo_mode: bool = False
