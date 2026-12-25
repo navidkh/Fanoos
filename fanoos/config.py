@@ -91,6 +91,7 @@ class Schedule(BaseModel):
     monthly_cron: str = "0 8 1 * *"
     discover_cron: str = "30 7 * * *"  # every morning; a scan costs about $0.001
     scoring_cron: str = "0 7 * * *"
+    fill_cron: str = "45 6 * * *"  # write missing views (new assets, empty month tab)
 
 
 class Watchlist(BaseModel):
@@ -98,6 +99,7 @@ class Watchlist(BaseModel):
     benchmarks: list[BenchmarkConfig] = Field(default_factory=list)
     feeds: list[str] = Field(default_factory=list)  # extra RSS feeds for general market news
     events: list[ManualEvent] = Field(default_factory=list)
+    screen_stockholm: list[str] | None = None  # Yahoo tickers to screen for ideas; None = built-in large caps
     schedule: Schedule = Field(default_factory=Schedule)
 
 

@@ -65,6 +65,8 @@ class Article(Base):
     title_hash: Mapped[str] = mapped_column(String(64), index=True)
     title: Mapped[str] = mapped_column(Text)
     lead: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)  # main text, fetched only for important articles
+    body_fetched: Mapped[bool | None] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(128))
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -117,6 +119,7 @@ class MacroEvent(Base):
     name: Mapped[str] = mapped_column(String(160))
     importance: Mapped[int] = mapped_column(SmallInteger, default=2)
     source: Mapped[str] = mapped_column(String(64))
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"))  # set for company events (earnings)
 
     __table_args__ = (UniqueConstraint("event_date", "region", "name"),)
 

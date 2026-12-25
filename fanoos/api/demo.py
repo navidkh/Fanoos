@@ -176,7 +176,7 @@ def status() -> dict[str, Any]:
                   "last": {"status": "ok", "finished_at": (now - timedelta(hours=h)).isoformat(), "message": ""}}
                  for n, h in (("ingest", 1), ("triage", 1), ("week", 20), ("month", 160), ("discover", 50), ("scoring", 3))],
         "counts": {"assets": len(ASSETS), "articles": 2140, "tagged": 1310, "cards": 84},
-        "config": {"model_triage": "claude-haiku-5-5", "model_views": "claude-sonnet-5-5", "use_batch_api": True,
+        "config": {"version": "demo", "finnhub_set": False, "model_triage": "claude-haiku-5-5", "model_views": "claude-sonnet-5-5", "use_batch_api": True,
                    "api_key_set": False, "telegram_set": False,
                    "schedule": {"ingest_cron": "15 */2 * * *", "triage_cron": "35 */2 * * *",
                                 "weekly_cron": "0 18 * * SUN", "monthly_cron": "0 8 1 * *",
@@ -187,10 +187,12 @@ def status() -> dict[str, Any]:
 def ideas(horizon: str) -> dict[str, Any]:
     now = datetime.now(UTC)
     picks = [{"symbol": sym, "name": name, "asset_class": cls, "lean": lean, "confidence": conf,
-              "reason": REASONS["consider_buying"], "card_date": now.isoformat(),
+              "reason": REASONS["consider_buying"], "card_date": now.isoformat(), "both": sym == "NVDA",
+              "other": {"horizon": "week" if horizon == "month" else "month", "action": "consider_buying"}
+              if sym == "NVDA" else None,
               "odds": {"calls": 9, "hits": 6, "rate": 66.7} if conf == "high" else {"calls": 14, "hits": 8, "rate": 57.1}}
              for sym, name, cls, _ex, _px, lean, conf, _t in ASSETS if ACTIONS[sym] == "consider_buying"]
-    picks.sort(key=lambda p: p["confidence"] != "high")
+    picks.sort(key=lambda p: (not p["both"], p["confidence"] != "high"))
     return {"demo": True, "horizon": horizon, "picks": picks, "last_scan": (now - timedelta(days=2)).isoformat(),
             "suggestions": [
                 {"id": 1, "symbol": "SAAB-B", "name": "Saab AB", "asset_class": "stock", "exchange": "XSTO",

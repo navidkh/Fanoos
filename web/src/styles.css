@@ -265,3 +265,5 @@ input::placeholder { color: var(--mist); opacity: 0.8; }
 .pick-row p + p { margin-top: 4px; }
 .asset-tools { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
 .tg-test, .scan-empty { display: grid; gap: 10px; justify-items: start; margin-top: 10px; }
+.update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ink-2); border: 1px solid var(--amber); border-radius: 12px; padding: 10px 12px 10px 16px; margin-bottom: 16px; }
+.both { color: var(--amber); font-weight: 700; }

@@ -27,12 +27,12 @@ from fanoos.pipeline.discover import run_discover
 from fanoos.pipeline.ingest import run_ingest
 from fanoos.pipeline.scoring import run_scoring
 from fanoos.pipeline.triage import run_triage
-from fanoos.pipeline.views import run_views
+from fanoos.pipeline.views import run_fill, run_views
 from fanoos.report.notify import notify
 from fanoos.sources.http import make_client
 
 log = logging.getLogger("fanoos.jobs")
-JOB_NAMES = ("ingest", "triage", "week", "month", "discover", "scoring")
+JOB_NAMES = ("ingest", "triage", "week", "month", "fill", "discover", "scoring")
 ASSET_JOB = "asset:"  # asset:SYM = fetch, tag and write both views for one newly added asset
 _lock = threading.Lock()  # one job at a time keeps DB and API usage simple
 
@@ -58,12 +58,15 @@ def _job(name: str) -> dict:
             # Fresh news first, so the view sees it.
             with make_client() as client:
                 run_ingest(s, settings, wl, client)
-            run_triage(s, settings, wl, llm)
-            run_alerts(s, settings, llm)
-            result = run_views(s, settings, name, llm)
+                run_triage(s, settings, wl, llm)
+                run_alerts(s, settings, llm)
+                result = run_views(s, settings, name, llm, client=client)
             result.pop("card_ids", None)
             result["notify"] = notify(s, settings, name, since_id=before)
             return result
+        if name == "fill":
+            with make_client() as client:
+                return run_fill(s, settings, llm, client)
         if name == "discover":
             with make_client() as client:
                 return run_discover(s, settings, wl, llm, client)
@@ -71,9 +74,9 @@ def _job(name: str) -> dict:
             symbol = name[len(ASSET_JOB):]
             with make_client() as client:
                 run_ingest(s, settings, wl, client, only=[symbol])
-            run_triage(s, settings, wl, llm)
-            week = run_views(s, settings, "week", llm, only=[symbol])
-            month = run_views(s, settings, "month", llm, only=[symbol])
+                run_triage(s, settings, wl, llm)
+                week = run_views(s, settings, "week", llm, only=[symbol], client=client)
+                month = run_views(s, settings, "month", llm, only=[symbol], client=client)
             return {"symbol": symbol, "views": week["cards"] + month["cards"]}
     raise ValueError(f"unknown job {name}")
 
@@ -140,6 +143,10 @@ def configure(scheduler: BaseScheduler) -> BaseScheduler:
     _add(scheduler, "week", sched.weekly_cron, tz, lambda: execute("week"))
     _add(scheduler, "month", sched.monthly_cron, tz, lambda: execute("month"))
     _add(scheduler, "discover", sched.discover_cron, tz, lambda: execute("discover"))
+    _add(scheduler, "fill", sched.fill_cron, tz, lambda: execute("fill"))
+    # On start, write any views that are missing (e.g. no monthly views yet).
+    scheduler.add_job(lambda: execute("fill"), "date", id="fill-on-start",
+                      run_date=datetime.now(UTC) + timedelta(minutes=2))
     _add(scheduler, "scoring", sched.scoring_cron, tz, lambda: execute("scoring"))
     scheduler.add_job(poll_requests, "interval", seconds=30, id="requests", max_instances=1, coalesce=True)
     if get_settings().telegram_bot_token:

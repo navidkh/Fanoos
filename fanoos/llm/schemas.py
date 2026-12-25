@@ -72,3 +72,13 @@ class DiscoveryItem(BaseModel):
 
 class DiscoveryOut(BaseModel):
     items: list[DiscoveryItem] = Field(default_factory=list, max_length=12)
+
+
+class ScreenPick(BaseModel):
+    symbol: str
+    reason: str = Field(max_length=400)
+    headline_id: int | None = None
+
+
+class ScreenOut(BaseModel):
+    items: list[ScreenPick] = Field(default_factory=list, max_length=8)

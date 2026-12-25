@@ -28,6 +28,10 @@ FUNDAMENTAL_LABELS = {
     "high_52w": "52-week high",
     "low_52w": "52-week low",
     "tvl_usd": "Total value locked, USD",
+    "analyst_buy_pct": "Analysts rating it buy or strong buy, %",
+    "analyst_count": "Number of analysts covering it",
+    "analyst_buy_pct_change_3m": "Change in analysts rating it buy over 3 months, percentage points",
+    "insider_mspr_3m": "Insider buying vs selling over 3 months (-100 all selling, +100 all buying)",
 }
 
 
@@ -123,6 +127,8 @@ def build_fact_sheet(session: Session, asset: Asset, horizon: str, max_articles:
         item = {"id": f"news:{art.id}", "kind": "news", "date": pub.date().isoformat(), "title": art.title,
                 "summary": tag.summary, "source": art.source, "url": art.url, "event_type": tag.event_type,
                 "sentiment": tag.sentiment, "impact": tag.impact}
+        if art.body:
+            item["text"] = art.body[:1500]  # the article itself, for the most important news
         if series:
             since_news = pct(close_on_or_before(series, pub.date() - timedelta(days=1)), series[-1][1])
             if since_news is not None:
@@ -143,8 +149,9 @@ def build_fact_sheet(session: Session, asset: Asset, horizon: str, max_articles:
         items.append(item)
 
     horizon_end = today + timedelta(days=HORIZON_DAYS[horizon])
+    mine = MacroEvent.asset_id.is_(None) | (MacroEvent.asset_id == asset.id)
     for ev in session.scalars(select(MacroEvent).where(MacroEvent.event_date >= today,
-                                                       MacroEvent.event_date <= horizon_end)
+                                                       MacroEvent.event_date <= horizon_end, mine)
                               .order_by(MacroEvent.event_date)):
         items.append({"id": f"event:{ev.id}", "kind": "event", "date": ev.event_date.isoformat(),
                       "name": ev.name, "region": ev.region, "importance": ev.importance})

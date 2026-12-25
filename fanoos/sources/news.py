@@ -53,16 +53,27 @@ def clean_text(s: str, limit: int = 600) -> str:
     return re.sub(r"\s+", " ", s).strip()[:limit]
 
 
+def unwrap_link(link: str) -> str:
+    """Bing News wraps article links in a click tracker; the real address is in its url parameter."""
+    parts = urlsplit(link)
+    if parts.netloc.endswith("bing.com") and "apiclick" in parts.path:
+        target = dict(parse_qsl(parts.query)).get("url")
+        if target and target.startswith("http"):
+            return target
+    return link
+
+
 def parse_feed(content: bytes | str, default_source: str = "rss") -> list[NewsItem]:
     feed = feedparser.parse(content)
     items: list[NewsItem] = []
     for e in feed.entries:
         link, title = e.get("link"), clean_text(e.get("title", ""), 300)
+        link = unwrap_link(link) if link else link
         if not link or not title:
             continue
         stamp = e.get("published_parsed") or e.get("updated_parsed")
         published = datetime.fromtimestamp(calendar.timegm(stamp), UTC) if stamp else datetime.now(UTC)
-        source = (e.get("source") or {}).get("title") or feed.feed.get("title") or default_source
+        source = (e.get("source") or {}).get("title") or e.get("news_source") or default_source
         # Google News titles end in " - Source"
         if source and title.endswith(f" - {source}"):
             title = title[: -len(source) - 3]
@@ -75,6 +86,11 @@ def parse_feed(content: bytes | str, default_source: str = "rss") -> list[NewsIt
 
 def google_news_url(query: str, days: int) -> str:
     return f"https://news.google.com/rss/search?q={quote_plus(f'{query} when:{days}d')}&hl=en-US&gl=US&ceid=US:en"
+
+
+def bing_news_url(query: str) -> str:
+    """Bing News RSS: links point straight at the publisher, so the article text can be read."""
+    return f"https://www.bing.com/news/search?q={quote_plus(query)}&format=rss&setmkt=en-US&qft=sortbydate%3d%221%22"
 
 
 def fetch_feed(client: httpx.Client, url: str, default_source: str = "rss") -> list[NewsItem]:
