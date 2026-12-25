@@ -47,7 +47,7 @@ main { padding: calc(env(safe-area-inset-top) + 20px) 20px calc(var(--nav-h) + e
 
 .nav {
   position: fixed; inset: auto 0 0 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--ink) 92%, black); border-top: 1px solid var(--ink-3);
 }
@@ -267,3 +267,27 @@ input::placeholder { color: var(--mist); opacity: 0.8; }
 .tg-test, .scan-empty { display: grid; gap: 10px; justify-items: start; margin-top: 10px; }
 .update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ink-2); border: 1px solid var(--amber); border-radius: 12px; padding: 10px 12px 10px 16px; margin-bottom: 16px; }
 .both { color: var(--amber); font-weight: 700; }
+
+/* ---- sport ---- */
+.bankroll { border: 1px solid var(--ink-3); border-radius: 16px; padding: 18px; display: grid; gap: 6px; margin-top: 16px; }
+.bank { font: 700 34px/1.1 var(--display); }
+.bankroll .facts-dl { margin: 8px 0; }
+.bets li + li { border-top: 1px solid var(--ink-3); }
+.bet-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 10px; margin: 0 -10px; border-radius: 12px; text-decoration: none; }
+.bet-row:hover, .match-row:hover { background: var(--ink-2); }
+.bet-label { font: 600 17px var(--display); color: var(--amber); }
+.league { border-top: 1px solid var(--ink-3); padding: 6px 0; }
+.league summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.match-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 44%); gap: 12px; align-items: center; padding: 8px 10px; margin: 0 -10px; border-radius: 10px; text-decoration: none; }
+.chance3 { display: flex; gap: 2px; height: 26px; border-radius: 6px; overflow: hidden; font-size: 12px; }
+.c3 { display: flex; align-items: center; justify-content: center; min-width: 30px; color: var(--ink); font-weight: 700; }
+.c3.home { background: var(--amber); }
+.c3.draw { background: var(--mist); }
+.c3.away { background: var(--slate); }
+.strong { font-weight: 700; }
+.sub { font: 600 15px var(--display); margin: 14px 0 6px; }
+.setup ol { padding-left: 1.2em; display: grid; gap: 8px; margin-top: 12px; }
+code { font-size: 0.92em; background: var(--ink-2); padding: 1px 5px; border-radius: 4px; }
+@media (max-width: 380px) { .nav a { font-size: 11px; } }
+.block { display: block; }
+.calls td.r, .calls th.r { padding-left: 12px; }

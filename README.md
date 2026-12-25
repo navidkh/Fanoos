@@ -64,6 +64,19 @@ Use a bot made only for Fanoos: a bot token can only be read by one app at a tim
 You then get the weekly and monthly views, and an alert (with a fresh 1-week view) when news rated
 important and negative, or top impact, hits an asset you own.
 
+## Sport: football predictions and paper bets
+
+1. Create a free account at **dashboard.api-football.com** and copy your API key (100 requests a day).
+2. In CasaOS, add `API_FOOTBALL_KEY` to the Fanoos settings and save.
+3. In Status, choose **Run now** on *Football predictions*. After that it runs every morning at 09:15.
+
+Leagues: Premier League, Allsvenskan, Champions League, La Liga, Serie A, Bundesliga and the Persian Gulf
+Pro League (change with `SPORT_LEAGUES`). Fanoos predicts the next days' matches from past results, compares
+them with the bookmakers' odds, asks Claude to check team news for matches that look mispriced, and logs a
+**paper bet** (no money) only when the edge is at least 5%, the odds are at most 6, and the stake is at most 2%
+of a virtual 1,000 kr bankroll. Bets are settled on the result and compared with the closing odds. Judge the
+record after 100+ bets. Paper bets only; if betting stops being fun, see stodlinjen.se or spelpaus.se.
+
 ## Data sources
 
 | Data | Source | Key |
@@ -76,6 +89,7 @@ important and negative, or top impact, hits an asset you own.
 | Crypto TVL | DefiLlama | none |
 | US release dates (CPI, jobs, GDP, retail sales) | FRED | `FRED_API_KEY` (free) |
 | Central bank meetings | `events:` in `config/watchlist.yaml` | none |
+| Football fixtures, results, odds, injuries | API-Football | `API_FOOTBALL_KEY` (free: 100 requests a day) |
 
 Check each provider's terms before relying on it. The free sources can change without notice; one failing
 source never stops a run, and the Status screen shows the last error.

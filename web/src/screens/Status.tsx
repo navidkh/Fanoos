@@ -10,6 +10,7 @@ const JOB_WORD: Record<string, string> = {
   week: "Write 1-week views",
   month: "Write 1-month views",
   fill: "Write missing views",
+  sport: "Football predictions",
   discover: "Scan the market for new ideas",
   scoring: "Score past calls",
 };
@@ -18,6 +19,7 @@ const STAGE_WORD: Record<string, string> = {
   week: "1-week views",
   month: "1-month views",
   discover: "Scanning for ideas",
+  sport: "Football team news",
 };
 
 interface InstallEvent extends Event {
@@ -186,6 +188,8 @@ export function StatusScreen() {
                 <dd>{data.config.model_views}</dd>
                 <dt>Finnhub key</dt>
                 <dd>{data.config.finnhub_set ? "Set" : "Missing: fewer facts for US stocks"}</dd>
+                <dt>API-Football key</dt>
+                <dd>{data.config.sport_set ? "Set" : "Missing: Sport is off"}</dd>
                 <dt>Batch API</dt>
                 <dd>{data.config.use_batch_api ? "On, half price" : "Off"}</dd>
               </dl>

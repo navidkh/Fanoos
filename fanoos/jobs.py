@@ -30,9 +30,10 @@ from fanoos.pipeline.triage import run_triage
 from fanoos.pipeline.views import run_fill, run_views
 from fanoos.report.notify import notify
 from fanoos.sources.http import make_client
+from fanoos.sport.run import run_sport, run_sport_close
 
 log = logging.getLogger("fanoos.jobs")
-JOB_NAMES = ("ingest", "triage", "week", "month", "fill", "discover", "scoring")
+JOB_NAMES = ("ingest", "triage", "week", "month", "fill", "discover", "scoring", "sport")
 ASSET_JOB = "asset:"  # asset:SYM = fetch, tag and write both views for one newly added asset
 _lock = threading.Lock()  # one job at a time keeps DB and API usage simple
 
@@ -46,6 +47,13 @@ def _job(name: str) -> dict:
                 return run_ingest(s, settings, wl, client)
         if name == "scoring":
             return run_scoring(s)
+        if name == "sport_close":
+            with make_client() as client:
+                return run_sport_close(s, settings, client)
+        if name == "sport":
+            llm = LLMClient(s, settings) if settings.anthropic_api_key else None
+            with make_client() as client:
+                return run_sport(s, settings, llm, client)
         if not settings.anthropic_api_key:
             return {"skipped": "ANTHROPIC_API_KEY not set"}
         llm = LLMClient(s, settings)
@@ -81,7 +89,15 @@ def _job(name: str) -> dict:
     raise ValueError(f"unknown job {name}")
 
 
-def execute(name: str, run_id: int | None = None) -> None:
+def execute(name: str, run_id: int | None = None, quiet: bool = False) -> None:
+    """Run a job and record it in job_runs (quiet jobs, which run often, are only logged when they fail)."""
+    if quiet:
+        with _lock:
+            try:
+                _job(name)
+            except Exception:
+                log.exception("job %s failed", name)
+        return
     with _lock:
         with session_scope() as s:
             run = s.get(JobRun, run_id) if run_id else None
@@ -144,6 +160,10 @@ def configure(scheduler: BaseScheduler) -> BaseScheduler:
     _add(scheduler, "month", sched.monthly_cron, tz, lambda: execute("month"))
     _add(scheduler, "discover", sched.discover_cron, tz, lambda: execute("discover"))
     _add(scheduler, "fill", sched.fill_cron, tz, lambda: execute("fill"))
+    if get_settings().api_football_key:
+        _add(scheduler, "sport", sched.sport_cron, tz, lambda: execute("sport"))
+        scheduler.add_job(lambda: execute("sport_close", quiet=True), "interval", minutes=30, id="sport_close",
+                          max_instances=1, coalesce=True)
     # On start, write any views that are missing (e.g. no monthly views yet).
     scheduler.add_job(lambda: execute("fill"), "date", id="fill-on-start",
                       run_date=datetime.now(UTC) + timedelta(minutes=2))

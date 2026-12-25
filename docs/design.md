@@ -237,3 +237,19 @@ Defaults (env): `MONTHLY_BUDGET_USD=15`, `TRIAGE_MAX_ARTICLES_PER_DAY=300`, `TRI
 - **Full articles**: Bing News is a second news source because its links point at the publisher. Before views are
   written, the text of each asset's 3 most important recent articles is read once and given to Sonnet.
 - **App updates**: the PWA checks for a new version every 30 minutes and on opening, and shows an update banner.
+
+## 12. Sport: football paper betting (0.4)
+
+- **Data**: API-Football (free plan, all competitions, 100 requests a day; Fanoos stops at 90). Per day: league
+  check (weekly), each league's season fixtures and results (7), last season once, odds for today and tomorrow
+  only where matches exist, injuries for the matches Claude checks (up to 8), closing odds for open bets, and in
+  the evening results for leagues that played today.
+- **Model** (`fanoos/sport/model.py`): per league, team attack and defence rates with a 120-day half-life and a
+  Dixon-Coles low-score correction, blended 65/35 with Elo for home/draw/away; Elo runs across all leagues so
+  Champions League ties connect them (cup matches use Elo only). Over/under 2.5 from the score matrix.
+- **Final chances** = 50% model, 50% the bookmakers' average with the margin removed: the market is hard to beat,
+  so the model only moves it. Claude (Sonnet) reads injuries, form, table and headlines for at most 8 mispriced
+  matches a day and may move each outcome by at most 8 points, with sourced facts (unsourced ones are dropped).
+- **Paper bet** only if chance x best odds - 1 >= 5%, chance >= 25%, odds <= 6 and Claude says bet. Stake:
+  quarter Kelly, at most 2% of the virtual bankroll (1,000 kr). Settled on the 90-minute result; void if
+  postponed. Closing odds are recorded shortly before kickoff, and beating them (CLV) is the early test of an edge.

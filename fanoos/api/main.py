@@ -27,6 +27,7 @@ from fanoos.pipeline.watchlist import AssetHeld, add_asset, remove_asset
 from fanoos.report.notify import TelegramError, send_telegram
 from fanoos.sources.http import make_client
 from fanoos.sources.search import Found, search_all
+from fanoos.sport import queries as sport_q
 
 Horizon = Literal["week", "month"]
 
@@ -246,6 +247,19 @@ def act_on_suggestion(sid: int, action: Literal["add", "dismiss"], settings: Set
     _queue(s, f"{ASSET_JOB}{row.symbol}")
     s.commit()
     return {"symbol": row.symbol}
+
+
+@app.get("/api/sport")
+def get_sport(settings: Settings = Depends(settings_dep), s: Session = Depends(db)) -> dict:
+    return sport_q.demo_overview() if settings.demo_mode else sport_q.overview(s, settings)
+
+
+@app.get("/api/sport/matches/{match_id}")
+def get_sport_match(match_id: int, settings: Settings = Depends(settings_dep), s: Session = Depends(db)) -> dict:
+    data = sport_q.demo_match() if settings.demo_mode else sport_q.match_detail(s, match_id)
+    if data is None:
+        raise HTTPException(404, "Unknown match")
+    return data
 
 
 @app.post("/api/telegram/test")

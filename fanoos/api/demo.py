@@ -176,7 +176,7 @@ def status() -> dict[str, Any]:
                   "last": {"status": "ok", "finished_at": (now - timedelta(hours=h)).isoformat(), "message": ""}}
                  for n, h in (("ingest", 1), ("triage", 1), ("week", 20), ("month", 160), ("discover", 50), ("scoring", 3))],
         "counts": {"assets": len(ASSETS), "articles": 2140, "tagged": 1310, "cards": 84},
-        "config": {"version": "demo", "finnhub_set": False, "model_triage": "claude-haiku-5-5", "model_views": "claude-sonnet-5-5", "use_batch_api": True,
+        "config": {"version": "demo", "finnhub_set": False, "sport_set": True, "model_triage": "claude-haiku-5-5", "model_views": "claude-sonnet-5-5", "use_batch_api": True,
                    "api_key_set": False, "telegram_set": False,
                    "schedule": {"ingest_cron": "15 */2 * * *", "triage_cron": "35 */2 * * *",
                                 "weekly_cron": "0 18 * * SUN", "monthly_cron": "0 8 1 * *",
