@@ -70,6 +70,8 @@ def migrate(engine: Engine) -> list[str]:
 
 def init_db(engine: Engine | None = None, attempts: int = 30, delay: float = 2.0) -> None:
     """Create tables. Retries for a while, because a database container may still be starting."""
+    import fanoos.sport.models  # noqa: F401  (registers the sport tables)
+
     engine = engine or get_engine()
     for attempt in range(1, attempts + 1):
         try:

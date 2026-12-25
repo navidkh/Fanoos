@@ -214,6 +214,7 @@ def status(session: Session, settings: Settings) -> dict[str, Any]:
             "cards": session.scalar(select(func.count(Card.id))) or 0,
         },
         "config": {"version": __version__, "finnhub_set": bool(settings.finnhub_api_key),
+                   "sport_set": bool(settings.api_football_key),
                    "model_triage": settings.model_triage, "model_views": settings.model_views,
                    "use_batch_api": settings.use_batch_api, "api_key_set": bool(settings.anthropic_api_key),
                    "telegram_set": bool(settings.telegram_bot_token and settings.telegram_chat_id),

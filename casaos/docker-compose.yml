@@ -3,7 +3,7 @@
 name: fanoos
 services:
   fanoos:
-    image: ghcr.io/navidkh/fanoos:0.1.1
+    image: ghcr.io/navidkh/fanoos:0.4.0
     container_name: fanoos
     restart: unless-stopped
     environment:
@@ -17,6 +17,7 @@ services:
       USE_BATCH_API: "true"
       FINNHUB_API_KEY: ""
       FRED_API_KEY: ""
+      API_FOOTBALL_KEY: ""
       TELEGRAM_BOT_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
       PUBLIC_URL: ""

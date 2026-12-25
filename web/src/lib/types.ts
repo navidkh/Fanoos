@@ -142,6 +142,7 @@ export interface StatusData {
     api_key_set: boolean;
     version: string;
     finnhub_set: boolean;
+    sport_set: boolean;
     telegram_set: boolean;
     schedule: Record<string, string>;
   };
@@ -164,4 +165,63 @@ export interface Found {
   exchange: string | null;
   rank: number | null;
   watched: boolean;
+}
+
+export interface SportBetInfo {
+  id: number;
+  match_id: number;
+  league: string;
+  home: string;
+  away: string;
+  kickoff: string;
+  label: string;
+  market: string;
+  selection: string;
+  odds: number;
+  prob: number;
+  edge: number;
+  stake: number;
+  closing_odds: number | null;
+  clv_pct: number | null;
+  result: "open" | "won" | "lost" | "void";
+  profit: number | null;
+  score: string | null;
+}
+
+export type Chances = Record<string, number>;
+
+export interface SportOverview {
+  demo: boolean;
+  enabled: boolean;
+  record: { start: number; current: number; profit: number; roi_pct: number | null; bets: number; won: number; lost: number; open: number; clv_pct: number | null; clv_bets: number };
+  open: SportBetInfo[];
+  recent: SportBetInfo[];
+  upcoming: { league: string; matches: { match_id: number; home: string; away: string; kickoff: string; final: Chances; has_odds: boolean; checked: boolean }[] }[];
+  usage: { requests: number; limit: number; last_error: string | null };
+  leagues: { code: string; name: string; country: string | null; season: number | null; error: string | null }[];
+  rules: { min_edge_pct: number; max_stake_pct: number; max_odds: number };
+}
+
+export interface SportMatchDetail {
+  demo: boolean;
+  match: { id: number; league: string; home: string; away: string; home_logo: string | null; away_logo: string | null; kickoff: string; status: string; round: string | null; score: string | null; cup: boolean };
+  prediction: {
+    model: Chances;
+    market: Chances | null;
+    final: Chances;
+    analysis: {
+      verdict: "bet" | "skip";
+      reason: string;
+      confidence: string;
+      facts: { text: string; source_id: string; url?: string | null }[];
+      risks: string[];
+      adjust: Chances;
+      injuries: { team: string; player: string; reason: string | null }[];
+      news: { title: string; url: string; source: string; date: string }[];
+    } | null;
+    created_at: string;
+  } | null;
+  odds: { best: Chances; avg: Chances; bookmakers: number; fetched_at: string } | null;
+  closing: { best: Chances; fetched_at: string } | null;
+  bet: SportBetInfo | null;
 }

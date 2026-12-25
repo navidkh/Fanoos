@@ -44,6 +44,18 @@ class Settings(BaseSettings):
     fred_api_key: str = ""
     coingecko_api_key: str = ""
 
+    # Sport (football paper betting). Free key at dashboard.api-football.com: 100 requests a day.
+    api_football_key: str = ""
+    sport_leagues: str = "PL,ALLSVENSKAN,CL,LALIGA,SERIEA,BUNDESLIGA,IRAN"
+    sport_daily_requests: int = 90  # stay under the free plan's 100
+    sport_candidates_per_day: int = 8  # matches Claude checks per day
+    paper_bankroll: float = 1000.0  # kr, virtual
+    bet_min_edge: float = 0.05  # chance x odds - 1 must be at least 5%
+    bet_min_prob: float = 0.25  # no long shots
+    bet_max_odds: float = 6.0
+    kelly_fraction: float = 0.25
+    max_stake_pct: float = 0.02  # never more than 2% of the paper bankroll on one bet
+
     # Notifications (all optional)
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
@@ -92,6 +104,7 @@ class Schedule(BaseModel):
     discover_cron: str = "30 7 * * *"  # every morning; a scan costs about $0.001
     scoring_cron: str = "0 7 * * *"
     fill_cron: str = "45 6 * * *"  # write missing views (new assets, empty month tab)
+    sport_cron: str = "15 9 * * *"  # football: matches, odds, predictions, paper bets
 
 
 class Watchlist(BaseModel):
