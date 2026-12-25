@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 from fanoos.config import Settings, Watchlist
 from fanoos.db.models import Asset, Suggestion
 from fanoos.llm.client import LLMClient, load_prompt
-from fanoos.llm.schemas import DiscoveryOut
-from fanoos.sources import news, search
+from fanoos.llm.schemas import DiscoveryOut, ScreenOut
+from fanoos.sources import news, screens, search
 
 log = logging.getLogger(__name__)
 PROMPT_VERSION = "discover_v1"
@@ -66,13 +66,74 @@ def resolve(client: httpx.Client, settings: Settings, name: str, kind: str, hint
     return None
 
 
+SCREEN_TOP = 10
+HEADLINES_PER_CANDIDATE = 4
+
+
+def screen_candidates(client: httpx.Client, settings: Settings, wl: Watchlist, known: set) -> list:
+    """Price and volume screen across Stockholm large caps, US screeners and the top 100 coins."""
+    cands = screens.stockholm_candidates(client, wl.screen_stockholm or screens.STOCKHOLM_LARGE_CAPS)
+    cands += screens.us_candidates(client)
+    try:
+        cands += screens.crypto_candidates(client, settings.coingecko_api_key)
+    except Exception as exc:
+        log.warning("crypto screen failed: %s", exc)
+    best: dict[str, screens.Candidate] = {}
+    for c in cands:
+        if {c.symbol, c.ticker, c.coingecko_id} & known or c.score < 2:
+            continue
+        if c.symbol not in best or c.score > best[c.symbol].score:
+            best[c.symbol] = c
+    return sorted(best.values(), key=lambda c: -c.score)[:SCREEN_TOP]
+
+
+def run_screen(session: Session, settings: Settings, wl: Watchlist, llm: LLMClient, client: httpx.Client,
+               known: set) -> int:
+    cands = screen_candidates(client, settings, wl, known - {None})
+    if not cands:
+        return 0
+    headlines: list[news.NewsItem] = []
+    blocks = []
+    for c in cands:
+        query = f'"{c.name}" stock' if c.asset_class == "stock" else f"{c.name} crypto"
+        try:
+            got = news.fetch_feed(client, news.bing_news_url(query), "Bing News")[:HEADLINES_PER_CANDIDATE]
+        except Exception:
+            got = []
+        ids = []
+        for h in got:
+            ids.append({"id": len(headlines), "title": h.title, "source": h.source,
+                        "date": h.published_at.date().isoformat()})
+            headlines.append(h)
+        blocks.append({"symbol": c.symbol, "name": c.name, "kind": c.asset_class, "exchange": c.exchange,
+                       "screen_signals": c.signals, "numbers": c.facts, "headlines": ids})
+    out = llm.json_call(stage="discover", model=settings.model_views, system=load_prompt("screen_v1"),
+                        user="Candidates:\n" + json.dumps(blocks, ensure_ascii=False), schema=ScreenOut,
+                        max_tokens=1200)
+    if out is None:
+        return 0
+    by_sym = {c.symbol: c for c in cands}
+    added = 0
+    for pick in out.items:
+        c = by_sym.get(pick.symbol)
+        if c is None:
+            continue
+        h = headlines[pick.headline_id] if pick.headline_id is not None and 0 <= pick.headline_id < len(headlines) \
+            else None
+        session.add(Suggestion(symbol=c.symbol, name=c.name, asset_class=c.asset_class, ticker=c.ticker,
+                               coingecko_id=c.coingecko_id, exchange=c.exchange, reason=pick.reason,
+                               url=h.url if h else None,
+                               source=f"Screen: {', '.join(c.signals[:2])}" if c.signals else "Screen"))
+        added += 1
+    session.commit()
+    return added
+
+
 def run_discover(session: Session, settings: Settings, wl: Watchlist, llm: LLMClient, client: httpx.Client) -> dict:
     status = llm.status()
     if status.mode != "normal":
         return {"skipped": f"budget mode {status.mode}"}
     headlines = collect_headlines(client, wl)
-    if not headlines:
-        return {"skipped": "no headlines"}
 
     watched = list(session.scalars(select(Asset).where(Asset.active.is_(True))))
     recent = datetime.now(UTC) - timedelta(days=SUGGESTION_MEMORY_DAYS)
@@ -86,12 +147,9 @@ def run_discover(session: Session, settings: Settings, wl: Watchlist, llm: LLMCl
                                                 "date": h.published_at.date().isoformat()}
                                                for i, h in enumerate(headlines)], ensure_ascii=False))
     out = llm.json_call(stage="discover", model=settings.model_triage, system=load_prompt(PROMPT_VERSION),
-                        user=user, schema=DiscoveryOut, max_tokens=1500)
-    if out is None:
-        return {"suggestions": 0, "failed": True}
-
+                        user=user, schema=DiscoveryOut, max_tokens=1500) if headlines else None
     added = 0
-    for item in out.items:
+    for item in (out.items if out is not None else []):
         found = resolve(client, settings, item.name, item.kind, item.ticker_hint)
         if found is None or {found.symbol, found.ticker, found.coingecko_id} & (known - {None}):
             continue
@@ -103,4 +161,6 @@ def run_discover(session: Session, settings: Settings, wl: Watchlist, llm: LLMCl
         known |= {found.symbol, found.ticker, found.coingecko_id}
         added += 1
     session.commit()
-    return {"suggestions": added, "headlines": len(headlines)}
+    screened = run_screen(session, settings, wl, llm, client, known)
+    return {"suggestions": added + screened, "from_news": added, "from_screen": screened,
+            "headlines": len(headlines)}

@@ -38,6 +38,23 @@ def transport() -> httpx.MockTransport:
             title = "ASML orders jump 20% as chip demand recovers" if slug == "asml" else "Bitcoin ETF flows slow"
             date = (now - timedelta(hours=5)).strftime("%a, %d %b %Y %H:%M:%S GMT")
             return httpx.Response(200, content=RSS.format(title=title, slug=slug, date=date).encode())
+        if host == "www.bing.com":
+            q = req.url.params["q"]
+            date = (now - timedelta(hours=3)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+            if "ASML" not in q:
+                return httpx.Response(200, content=b"<rss version='2.0'><channel><title>b</title></channel></rss>")
+            link = "http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fpub.example.com%2fasml-story"
+            body = ("<?xml version='1.0'?><rss version='2.0' xmlns:News='https://www.bing.com/news/search?q=x'>"
+                    "<channel><title>Bing</title><item><title>ASML wins record EUV order from TSMC</title>"
+                    f"<link>{link}</link><pubDate>{date}</pubDate><News:Source>Financial Times</News:Source>"
+                    "</item></channel></rss>")
+            return httpx.Response(200, content=body.encode())
+        if host == "pub.example.com":
+            p1 = "ASML said on Monday that TSMC placed its largest order for EUV machines so far. " * 3
+            p2 = "Analysts expect the order to lift ASML's 2027 sales, with deliveries starting in the spring. " * 3
+            html = (f"<html><nav><p>{'Menu item ' * 10}</p></nav><article><p>{p1}</p><p>{p2}</p></article>"
+                    "<script>var x = '<p>not text</p>';</script></html>")
+            return httpx.Response(200, content=html.encode(), headers={"content-type": "text/html"})
         return httpx.Response(404)
 
     return httpx.MockTransport(handler)
@@ -53,7 +70,8 @@ def responder(kw: dict) -> str:
     sheet = json.loads(text.split("Fact sheet:\n", 1)[1])
     sym = sheet["asset"]["symbol"]
     ids = {it["id"]: it for it in sheet["items"]}
-    news_id = next(i for i in ids if i.startswith("news:"))
+    news_ids = [i for i in ids if i.startswith("news:")]
+    news_id = next((i for i in news_ids if "20%" in ids[i]["title"]), news_ids[0])
     ret_id = f"calc:{sym}:ret_1m"
     return json.dumps({
         "asset": sym, "horizon": sheet["horizon"], "lean": "positive", "confidence": "medium",
@@ -70,12 +88,14 @@ def test_full_pipeline(session, settings, watchlist):
     with httpx.Client(transport=transport()) as client:
         summary = run_ingest(session, settings, watchlist, client)
     assert summary["errors"] == []
-    assert summary["articles"] == 2 and summary["prices"] > 100
+    assert summary["articles"] == 3 and summary["prices"] > 100
+    bing = session.query(Article).filter(Article.source == "Financial Times").one()
+    assert bing.url == "https://pub.example.com/asml-story"  # tracker link unwrapped
 
     fake = FakeAnthropic(responder)
     llm = LLMClient(session, settings, fake)
     tri = run_triage(session, settings, watchlist, llm)
-    assert tri["triaged"] == 2 and tri["tags"] == 2
+    assert tri["triaged"] == 3 and tri["tags"] == 3
     assert session.query(Article).filter(Article.triaged_at.is_(None)).count() == 0
 
     res = run_views(session, settings, "month", llm)
@@ -188,3 +208,18 @@ def test_reset_interrupted(engine, monkeypatch):
     assert jobs.reset_interrupted() == 1
     with scope() as s:
         assert s.query(JobRun).filter_by(status="running").count() == 0
+
+
+def test_views_read_full_text_of_important_news(session, settings, watchlist):
+    with httpx.Client(transport=transport()) as client:
+        run_ingest(session, settings, watchlist, client)
+        llm = LLMClient(session, settings, FakeAnthropic(responder))
+        run_triage(session, settings, watchlist, llm)
+        run_views(session, settings, "week", llm, client=client)
+    ft = session.query(Article).filter(Article.source == "Financial Times").one()
+    assert ft.body_fetched and "largest order for EUV" in ft.body and "Menu item" not in ft.body
+    google = session.query(Article).filter(Article.source == "Reuters", Article.title.like("ASML%")).one()
+    assert google.body is None  # Google News links can't be read
+    card = session.query(Card).join(Asset).filter(Asset.symbol == "ASML").one()
+    texts = [it.get("text", "") for it in card.fact_sheet["items"]]
+    assert any("largest order for EUV" in t for t in texts)

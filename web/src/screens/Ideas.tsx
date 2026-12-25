@@ -142,6 +142,7 @@ export function IdeasScreen() {
                     <p>
                       <span className="sym-sm">{p.symbol}</span> <span className="muted small">{p.name}</span>
                     </p>
+                    {p.both && <p className="both small">Looks good over both 1 week and 1 month</p>}
                     <p>{p.reason}</p>
                     <p className="muted small">
                       {confWord[p.confidence]}. {oddsSentence(p.odds)}
@@ -157,12 +158,12 @@ export function IdeasScreen() {
       {data && (
         <section aria-labelledby="sugg-title">
           <h2 id="sugg-title" className="section-title">
-            New from the news <span className="muted small">{data.last_scan ? `scanned ${ago(data.last_scan)}` : "scanned every morning"}</span>
+            New ideas <span className="muted small">{data.last_scan ? `scanned ${ago(data.last_scan)}` : "scanned every morning"}</span>
           </h2>
           {data.suggestions.length === 0 ? (
             <div className="scan-empty">
               <p className="muted">
-                No new suggestions. Every morning Fanoos reads the market news and suggests stocks and coins you don't watch yet.
+                No new suggestions. Every morning Fanoos screens Stockholm and US stocks and the top 100 coins for strength, reads the news behind it, and suggests the best ones you don't watch yet.
               </p>
               {!data.demo && (
                 <button type="button" className="button" onClick={scanNow} disabled={scan === "queued"}>

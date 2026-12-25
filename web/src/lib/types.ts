@@ -140,6 +140,8 @@ export interface StatusData {
     model_views: string;
     use_batch_api: boolean;
     api_key_set: boolean;
+    version: string;
+    finnhub_set: boolean;
     telegram_set: boolean;
     schedule: Record<string, string>;
   };
@@ -148,7 +150,7 @@ export interface StatusData {
 export interface Ideas {
   demo: boolean;
   horizon: Horizon;
-  picks: { symbol: string; name: string; asset_class: string; lean: Lean; confidence: Confidence; reason: string; card_date: string; odds: Odds }[];
+  picks: { symbol: string; name: string; asset_class: string; lean: Lean; confidence: Confidence; reason: string; card_date: string; odds: Odds; both: boolean; other: { horizon: Horizon; action: Action } | null }[];
   suggestions: { id: number; symbol: string; name: string; asset_class: string; exchange: string | null; reason: string; url: string | null; source: string | null; created_at: string }[];
   last_scan: string | null;
 }

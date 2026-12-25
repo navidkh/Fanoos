@@ -70,8 +70,9 @@ important and negative, or top impact, hits an asset you own.
 | --- | --- | --- |
 | Stock prices | Yahoo Finance chart endpoint (unofficial) | none |
 | Crypto prices | CoinGecko | optional demo key |
-| News | Google News RSS search per asset, extra RSS feeds | none |
-| US company news, stock fundamentals | Finnhub | `FINNHUB_API_KEY` (free tier) |
+| News | Google News and Bing News RSS per asset, extra RSS feeds; article text for important news | none |
+| Idea screen | Yahoo charts (Stockholm), Yahoo screeners (US), CoinGecko top 100 | none |
+| US company news, fundamentals, analyst ratings, insider trades, earnings dates | Finnhub | `FINNHUB_API_KEY` (free tier) |
 | Crypto TVL | DefiLlama | none |
 | US release dates (CPI, jobs, GDP, retail sales) | FRED | `FRED_API_KEY` (free) |
 | Central bank meetings | `events:` in `config/watchlist.yaml` | none |

@@ -223,3 +223,17 @@ Defaults (env): `MONTHLY_BUDGET_USD=15`, `TRIAGE_MAX_ARTICLES_PER_DAY=300`, `TRI
 - **Alerts**: after every tagging run, owned assets with fresh news rated impact ≥2 and negative, or impact 3,
   get a fresh 1-week view and one Telegram message per batch of news, sent once.
 - Adding an asset queues `asset:SYM`: fetch its data, tag news, write both views.
+
+## 11. Better suggestions (0.3)
+
+- **No empty tabs**: a daily `fill` job (06:45, and two minutes after start) writes views for any watched asset
+  without a 1-week view in 8 days or a 1-month view in 35 days. Ideas lists assets that look worth buying on
+  both horizons first.
+- **More facts (Finnhub, optional key)**: analyst buy share and its 3-month change, insider buying vs selling
+  (MSPR), and the next earnings date as a company event in the fact sheet. Free tier: US stocks.
+- **Wider idea scan**: every morning a price screen without Claude (Stockholm large caps via Yahoo charts, US via
+  Yahoo predefined screeners, CoinGecko top 100) scores strength, volume and momentum; the top 10 unknown
+  candidates get Bing headlines and Sonnet suggests at most 5, each with a reason tied to a headline.
+- **Full articles**: Bing News is a second news source because its links point at the publisher. Before views are
+  written, the text of each asset's 3 most important recent articles is read once and given to Sonnet.
+- **App updates**: the PWA checks for a new version every 30 minutes and on opening, and shows an update banner.

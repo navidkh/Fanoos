@@ -9,7 +9,8 @@ const JOB_WORD: Record<string, string> = {
   triage: "Tag new articles",
   week: "Write 1-week views",
   month: "Write 1-month views",
-  discover: "Scan the news for new ideas",
+  fill: "Write missing views",
+  discover: "Scan the market for new ideas",
   scoring: "Score past calls",
 };
 const STAGE_WORD: Record<string, string> = {
@@ -175,12 +176,16 @@ export function StatusScreen() {
             <div>
               <h2 className="section-title">Setup</h2>
               <dl className="facts-dl">
+                <dt>Fanoos version</dt>
+                <dd>{data.config.version}</dd>
                 <dt>Claude API key</dt>
                 <dd>{data.config.api_key_set ? "Set" : "Missing"}</dd>
                 <dt>Tagging model</dt>
                 <dd>{data.config.model_triage}</dd>
                 <dt>Views model</dt>
                 <dd>{data.config.model_views}</dd>
+                <dt>Finnhub key</dt>
+                <dd>{data.config.finnhub_set ? "Set" : "Missing: fewer facts for US stocks"}</dd>
                 <dt>Batch API</dt>
                 <dd>{data.config.use_batch_api ? "On, half price" : "Off"}</dd>
               </dl>

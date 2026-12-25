@@ -93,14 +93,21 @@ def store_news(session: Session, items: list[news.NewsItem], lookback_days: int)
     return added
 
 
-def store_events(session: Session, events: list[macro.Event]) -> int:
+def store_events(session: Session, events: list[macro.Event], asset_id: int | None = None) -> int:
     added = 0
     for e in events:
+        if asset_id is not None:
+            # A company has one upcoming report: drop older guesses for it when the date moves.
+            for old in session.scalars(select(MacroEvent).where(MacroEvent.asset_id == asset_id,
+                                                                 MacroEvent.event_date >= date.today())):
+                if old.event_date != e.date or old.name != e.name:
+                    session.delete(old)
+            session.flush()
         exists = session.scalar(select(MacroEvent.id).where(
             MacroEvent.event_date == e.date, MacroEvent.region == e.region, MacroEvent.name == e.name))
         if not exists:
             session.add(MacroEvent(event_date=e.date, region=e.region, name=e.name, importance=e.importance,
-                                   source=e.source))
+                                   source=e.source, asset_id=asset_id))
             added += 1
     session.flush()
     return added
@@ -148,6 +155,9 @@ def run_ingest(session: Session, settings: Settings, wl: Watchlist, client: http
         got = guard(f"news {a.symbol}", lambda a=a: news.fetch_feed(
             client, news.google_news_url(news_query_for(a), settings.news_lookback_days), "Google News"))
         items.extend(got or [])
+        got = guard(f"bing news {a.symbol}", lambda a=a: news.fetch_feed(
+            client, news.bing_news_url(news_query_for(a)), "Bing News"))
+        items.extend(got or [])
         if settings.finnhub_api_key and a.asset_class == "stock" and (a.exchange or "").upper() in (
                 "NASDAQ", "NYSE", "NMS", "NYQ", "NGM", "NCM"):
             got = guard(f"finnhub news {a.symbol}", lambda a=a: news.finnhub_company_news(
@@ -164,8 +174,21 @@ def run_ingest(session: Session, settings: Settings, wl: Watchlist, client: http
         metrics: dict[str, float] = {}
         source = ""
         if a.asset_class == "stock" and settings.finnhub_api_key:
-            metrics = guard(f"fundamentals {a.symbol}", lambda a=a: fundamentals.finnhub_metrics(
-                client, a.ticker or a.symbol, settings.finnhub_api_key)) or {}
+            sym = a.ticker or a.symbol
+            metrics = guard(f"fundamentals {a.symbol}", lambda sym=sym: fundamentals.finnhub_metrics(
+                client, sym, settings.finnhub_api_key)) or {}
+            metrics.update(guard(f"analysts {a.symbol}", lambda sym=sym: fundamentals.finnhub_recommendations(
+                client, sym, settings.finnhub_api_key)) or {})
+            metrics.update(guard(f"insiders {a.symbol}", lambda sym=sym: fundamentals.finnhub_insider_sentiment(
+                client, sym, settings.finnhub_api_key)) or {})
+            nxt = guard(f"earnings {a.symbol}", lambda sym=sym: fundamentals.finnhub_next_earnings(
+                client, sym, settings.finnhub_api_key))
+            if nxt and nxt.get("date"):
+                est = nxt.get("epsEstimate")
+                name = f"{a.symbol} earnings report" + (f" (EPS estimate {est:.2f})" if isinstance(est, int | float)
+                                                        else "")
+                store_events(session, [macro.Event(date.fromisoformat(nxt["date"]), name, a.symbol, 3, "finnhub")],
+                             asset_id=a.id)
             source = "finnhub"
         elif a.defillama:
             tvl = guard(f"tvl {a.symbol}", lambda a=a: fundamentals.defillama_tvl(client, a.defillama))

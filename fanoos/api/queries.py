@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from fanoos import __version__
 from fanoos.config import Settings, load_watchlist
 from fanoos.db.models import (
     Article,
@@ -212,7 +213,8 @@ def status(session: Session, settings: Settings) -> dict[str, Any]:
             "tagged": session.scalar(select(func.count(func.distinct(ArticleTag.article_id)))) or 0,
             "cards": session.scalar(select(func.count(Card.id))) or 0,
         },
-        "config": {"model_triage": settings.model_triage, "model_views": settings.model_views,
+        "config": {"version": __version__, "finnhub_set": bool(settings.finnhub_api_key),
+                   "model_triage": settings.model_triage, "model_views": settings.model_views,
                    "use_batch_api": settings.use_batch_api, "api_key_set": bool(settings.anthropic_api_key),
                    "telegram_set": bool(settings.telegram_bot_token and settings.telegram_chat_id),
                    "schedule": sched.model_dump()},
@@ -229,12 +231,17 @@ def ideas(session: Session, horizon: str) -> dict[str, Any]:
         card = _latest_card(session, a.id, horizon)
         if card is None or card.status != "ok" or card_action(card, False) != "consider_buying":
             continue
+        other_h = "month" if horizon == "week" else "week"
+        other = _latest_card(session, a.id, other_h)
+        other_action = card_action(other, False) if other is not None and other.status == "ok" else None
         b = card.body or {}
         picks.append({"symbol": a.symbol, "name": a.name, "asset_class": a.asset_class, "lean": card.lean,
                       "confidence": card.confidence, "reason": b.get("action_reason") or b.get("thesis", ""),
-                      "card_date": _iso(card.created_at),
+                      "card_date": _iso(card.created_at), "both": other_action == "consider_buying",
+                      "other": {"horizon": other_h, "action": other_action} if other_action else None,
                       "odds": odds(session, card.horizon, card.lean, card.confidence)})
-    picks.sort(key=lambda p: (rank.get(p["confidence"], 9), p["symbol"]))
+    # Positive on both horizons first, then by confidence.
+    picks.sort(key=lambda p: (not p["both"], rank.get(p["confidence"], 9), p["symbol"]))
     sugg = session.scalars(select(Suggestion).where(Suggestion.status == "new").order_by(Suggestion.id.desc())
                            .limit(12))
     last_scan = session.scalar(select(JobRun).where(JobRun.name == "discover", JobRun.status == "ok")

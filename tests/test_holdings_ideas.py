@@ -177,3 +177,46 @@ def test_demo_new_endpoints(client_for):  # noqa: F811
     new = {"symbol": "X", "name": "X", "asset_class": "stock", "ticker": "X"}
     assert api.post("/api/assets", json=new).status_code == 409
     assert api.get("/api/assets/ERIC-B").json()["holding"] is not None
+
+
+def test_screen_scoring_and_parsers():
+    from fanoos.sources import screens
+
+    c = screens.score_stock(screens.Candidate("X", "X", "stock"), last=99, high_52w=100, vol_ratio=2.6, ret_1m=8)
+    assert c.score == 5 and "near its 52-week high" in c.signals
+    hot = screens.score_stock(screens.Candidate("Y", "Y", "stock"), last=50, high_52w=100, vol_ratio=1.0, ret_1m=60)
+    assert hot.score == -2
+    coins = screens.parse_coingecko_markets([
+        {"id": "tether", "symbol": "usdt", "name": "Tether"},
+        {"id": "solana", "symbol": "sol", "name": "Solana", "price_change_percentage_30d_in_currency": 20,
+         "price_change_percentage_7d_in_currency": 3, "market_cap": 1e11, "total_volume": 2e10,
+         "current_price": 250, "ath": 290, "market_cap_rank": 6}])
+    assert [c.symbol for c in coins] == ["SOL"] and coins[0].score == 4
+    us = screens.parse_yahoo_screen({"finance": {"result": [{"quotes": [
+        {"symbol": "TINY", "quoteType": "EQUITY", "marketCap": 1e8},
+        {"symbol": "BIG", "quoteType": "EQUITY", "marketCap": 5e10, "regularMarketPrice": 99, "fiftyTwoWeekHigh": 100,
+         "regularMarketVolume": 3e6, "averageDailyVolume3Month": 1e6, "longName": "Big Corp", "exchange": "NMS"}]}]}})
+    assert [c.symbol for c in us] == ["BIG"] and us[0].exchange == "NASDAQ" and us[0].score == 4
+
+
+def test_screen_suggestions(session, settings, watchlist, monkeypatch):
+    from fanoos.pipeline import discover
+    from fanoos.sources import screens
+
+    sync_assets(session, watchlist)
+    cand = screens.Candidate("SAAB-B", "SAAB-B.ST", "stock", ticker="SAAB-B.ST", exchange="XSTO", score=4,
+                             signals=["near its 52-week high", "volume 2.6x normal"], facts={"volume_vs_3m_avg": 2.6})
+    monkeypatch.setattr(discover, "screen_candidates", lambda client, st, wl, known: [cand])
+    monkeypatch.setattr(discover.news, "fetch_feed", lambda client, url, src="rss": [
+        discover.news.NewsItem("https://pub.example.com/saab", "Saab wins big order", "", "Reuters",
+                               datetime.now(UTC))])
+
+    def reply(kw):
+        assert "Candidates:" in user_text(kw)
+        return json.dumps({"items": [{"symbol": "SAAB-B", "reason": "Big order; volume 2.6x normal.", "headline_id": 0},
+                                     {"symbol": "NOPE", "reason": "x"}]})
+
+    llm = LLMClient(session, settings, FakeAnthropic(reply))
+    assert discover.run_screen(session, settings, watchlist, llm, None, set()) == 1
+    s = session.query(Suggestion).one()
+    assert s.url == "https://pub.example.com/saab" and s.source.startswith("Screen: near its 52-week high")

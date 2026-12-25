@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, Route, Routes, useMatch } from "react-router-dom";
-import { registerSW } from "virtual:pwa-register";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { HorizonProvider, OfflineBanner } from "./components/Common";
 import { AssetView } from "./screens/Asset";
 import { IdeasScreen } from "./screens/Ideas";
@@ -14,7 +14,6 @@ import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource/vazirmatn/arabic-600.css";
 import "./styles.css";
 
-registerSW({ immediate: true });
 
 const icons = {
   today: <path d="M12 3v2M5.6 5.6l1.4 1.4M3 12h2M18.4 5.6 17 7M21 12h-2M8 16a4 4 0 1 1 8 0M3 20h18" />,
@@ -70,6 +69,7 @@ function App() {
       <div className="app">
         <Nav />
         <main id="main">
+          <UpdateBanner />
           <OfflineBanner />
           <Routes>
             <Route path="/" element={<Split detail={<PickAsset />} active={false} />} />
